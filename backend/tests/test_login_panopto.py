@@ -33,13 +33,10 @@ class _Ctx:
 
 class _Page:
     def __init__(self):
-        self.html = ""
+        self.url = ""
 
-    def set_content(self, h):
-        self.html = h
-
-    def evaluate(self, js):
-        pass
+    def goto(self, url):
+        self.url = url
 
     def wait_for_url(self, pat, timeout):
         pass
@@ -51,7 +48,8 @@ def test_login_nel_profilo_salva_i_cookie(tmp_path, monkeypatch):
     page = _Page()
     assert P.login_nel_profilo(ctx, page, "sk", [3, 7, 9], attesa_s=1)
     assert ctx.request.chiesti == [3, 7]  # si ferma al primo corso con una registrazione
-    assert VIEWER in page.html and P.INSTANCE in page.html
+    # Dal 29/11/2026 si entra da Login.aspx con il provider Moodle (il POST al Viewer apriva una sessione anonima).
+    assert page.url == P._login_url(VIEWER)
     assert json.loads((tmp_path / "panopto.json").read_text())[".ASPXAUTH"] == "v"
 
 
@@ -65,3 +63,12 @@ def test_login_nel_profilo_senza_cookie_non_scrive(tmp_path, monkeypatch):
 def test_login_nel_profilo_senza_registrazioni(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "COOKIE_FILE", tmp_path / "panopto.json")
     assert not P.login_nel_profilo(_Ctx({}, [{"name": ".ASPXAUTH", "value": "v"}]), _Page(), "sk", [1, 2], attesa_s=1)
+
+
+def test_login_url_torna_alla_registrazione():
+    from urllib.parse import parse_qs, urlsplit
+    u = urlsplit(P._login_url(VIEWER + "&instance=MoodleDidattica"))
+    assert u.path == "/Panopto/Pages/Auth/Login.aspx"
+    q = parse_qs(u.query)
+    assert q["instance"] == [P.INSTANCE]
+    assert q["ReturnUrl"] == ["/Panopto/Pages/Viewer.aspx?id=" + VIEWER.split("id=")[1] + "&instance=MoodleDidattica"]

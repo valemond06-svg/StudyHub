@@ -9,6 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 from html import unescape
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -57,6 +58,16 @@ def list_course_sessions(sess: MoodleSession, course_id: int) -> list[PanoptoSes
     return out
 
 
+def _login_url(viewer_url: str) -> str:
+    """Pagina di login di Panopto con il provider Moodle, che poi torna alla registrazione.
+
+    Fino a novembre 2026 bastava il POST del blocco Moodle (`instance=MoodleDidattica`) verso il Viewer. Dal 29/11
+    Panopto apre il Viewer in modo anonimo (pulsante «Accedi») senza mandare all'SSO: niente `.ASPXAUTH`. Passando da
+    Login.aspx?instance=… il giro SSO via Moodle parte e finisce sul Viewer con la sessione."""
+    path = viewer_url.replace(PANOPTO, "", 1) if viewer_url.startswith(PANOPTO) else viewer_url
+    return f"{PANOPTO}/Panopto/Pages/Auth/Login.aspx?instance={INSTANCE}&ReturnUrl={quote(path, safe='')}"
+
+
 def _login_with_browser(sess: MoodleSession, viewer_url: str) -> dict[str, str]:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -64,10 +75,7 @@ def _login_with_browser(sess: MoodleSession, viewer_url: str) -> dict[str, str]:
         ctx.add_cookies([{"name": k, "value": v, "domain": "moodledidattica.univr.it", "path": "/",
                           "secure": True} for k, v in sess.cookies.items()])
         page = ctx.new_page()
-        # Stesso POST che fa il blocco Moodle (panopto_startSSO).
-        page.set_content(f"<form id=f method=post action='{viewer_url}'>"
-                         f"<input type=hidden name=instance value='{INSTANCE}'></form>")
-        page.evaluate("document.getElementById('f').submit()")
+        page.goto(_login_url(viewer_url))
         try:
             page.wait_for_url(re.compile(r".*/Panopto/Pages/Viewer\.aspx.*"), timeout=45000)
         except Exception:
@@ -103,9 +111,7 @@ def login_nel_profilo(ctx, page, sesskey: str, course_ids: list[int], attesa_s: 
     viewer_url = _viewer_url_qualsiasi(ctx, sesskey, course_ids)
     if not viewer_url:
         return False
-    page.set_content(f"<form id=f method=post action='{viewer_url}'>"
-                     f"<input type=hidden name=instance value='{INSTANCE}'></form>")
-    page.evaluate("document.getElementById('f').submit()")
+    page.goto(_login_url(viewer_url))
     try:
         page.wait_for_url(re.compile(r".*/Panopto/Pages/Viewer\.aspx.*"), timeout=attesa_s * 1000)
     except Exception:  # noqa: BLE001 - si guarda comunque se il cookie c'è
