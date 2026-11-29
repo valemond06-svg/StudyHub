@@ -36,9 +36,11 @@ def run(max_new_lectures: int = 2, whisper: bool = True, toast: bool = True, for
     if not force and turno.notte_attiva():  # il 35B lavora con la RAM al limite: niente Whisper né embedding
         console.print("[yellow]Turno di notte in corso: salto.[/]")
         return {"file": 0, "lezioni": 0, "avvisi": 0, "errori": []}
-    if not force and is_running():  # l'elaborazione completa sta già facendo tutto questo
-        console.print("[yellow]Elaborazione completa in corso: salto il sync automatico.[/]")
-        return {"file": 0, "lezioni": 0, "avvisi": 0, "errori": []}
+    # Elaborazione completa in corso: fa lei video, registrazioni e indice, ma può durare giorni (28-29/11/2026: oltre
+    # 20 ore). File e avvisi di Moodle sono leggeri e non devono fermarsi: quelli il sync li fa comunque.
+    light = not force and is_running()
+    if light:
+        console.print("[yellow]Elaborazione completa in corso: solo file e avvisi di Moodle.[/]")
 
     from .study.riprese import riprendi_sicuro
     riprendi_sicuro()  # lezioni in errore e unità vuote scadute tornano in coda; un'eccezione qui non ferma il sync
@@ -78,6 +80,11 @@ def run(max_new_lectures: int = 2, whisper: bool = True, toast: bool = True, for
                 notify.add("avviso", f"Nuovi avvisi · {c['fullname']}", "Apri gli avvisi del corso su StudyHub.", c["id"],
                            str(avvisi))
                 summary["avvisi"] += 1
+
+    if light:
+        if m:
+            m.close()
+        return _chiudi(summary, login, toast)
 
     budget = max_new_lectures
 
@@ -146,6 +153,10 @@ def run(max_new_lectures: int = 2, whisper: bool = True, toast: bool = True, for
     except EmbeddingError:
         pass  # Ollama spento: si recupera al prossimo giro, la ricerca per parole funziona comunque
 
+    return _chiudi(summary, login, toast)
+
+
+def _chiudi(summary: dict, login: bool, toast: bool) -> dict:
     for e in summary["errori"]:
         console.print(f"[red]✗[/] {e}")
     if toast and (summary["file"] or summary["lezioni"] or summary["avvisi"]):

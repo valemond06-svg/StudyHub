@@ -35,6 +35,9 @@ STATUS_FILE = LOCAL_DIR / "full_run.json"
 LOCK_FILE = LOCAL_DIR / "full_run.lock"
 CLAUDE_BATCH_LIMIT = 0.70
 LOGIN_WAIT_H = 7 * 24   # Moodle può restare sospeso per giorni (manutenzione dell'Ateneo)
+# Panopto chiede il login SSO di Valentino: aspettarlo 7 giorni bloccava lo studio del materiale (28-29/11/2026: 19 ore
+# ferme su «Registrazioni Panopto»). Dopo 2 ore le registrazioni si saltano: le riprende il sync dopo `studyhub login`.
+PANOPTO_WAIT_H = 2
 
 state: dict = {}
 _lock = threading.Lock()
@@ -87,9 +90,10 @@ def _log(msg: str) -> None:
 
 # --- 1. Moodle ---------------------------------------------------------------------------
 
-def wait_login(token_only_ok: bool, what: str):
-    """Aspetta (fino a 7 giorni) che Moodle torni raggiungibile e il login sia valido; intanto lo segnala nell'app."""
-    deadline = time.time() + LOGIN_WAIT_H * 3600
+def wait_login(token_only_ok: bool, what: str, max_h: float = LOGIN_WAIT_H):
+    """Aspetta (fino a max_h ore, di base 7 giorni) che Moodle torni raggiungibile e il login sia valido; intanto lo
+    segnala nell'app."""
+    deadline = time.time() + max_h * 3600
     while time.time() < deadline:
         try:
             return get_session(token_only_ok=token_only_ok)
@@ -165,9 +169,11 @@ def media_track() -> None:
     finally:
         m.close()
     # Panopto: serve la sessione web (SSO). Se è scaduta aspetto il tuo login.
-    sess = wait_login(False, "Registrazioni Panopto")
+    sess = wait_login(False, "Registrazioni Panopto", max_h=PANOPTO_WAIT_H)
     if not sess:
-        _media_progress(panopto="saltato: login non fatto entro 7 giorni", current=None)
+        _media_progress(panopto=f"saltato: login non fatto entro {PANOPTO_WAIT_H} ore (riprende il sync dopo "
+                                "«Accedi a Moodle»)", current=None)
+        _save(login=None)
         return
     from .media.panopto import Panopto
     from .media.pipeline import discover, process_lecture

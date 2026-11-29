@@ -134,7 +134,7 @@ def test_moodle_phase_indicizza_tutti_i_corsi_anche_se_uno_fallisce(fr, db, monk
     inserisci_corso(db, 1, "Analisi 2", priority=2)
     inserisci_corso(db, 2, "Fisica", priority=1)
     db.commit()
-    monkeypatch.setattr(fullrun, "wait_login", lambda ok, what: object())
+    monkeypatch.setattr(fullrun, "wait_login", lambda ok, what, **k: object())
     monkeypatch.setattr("studyhub.autosync.run", lambda **kw: {"file": 3, "lezioni": 0, "avvisi": 0, "errori": ["x"] * 12})
     indicizzati = []
 
@@ -151,7 +151,7 @@ def test_moodle_phase_indicizza_tutti_i_corsi_anche_se_uno_fallisce(fr, db, monk
 
 
 def test_moodle_phase_senza_login_esce(fr, monkeypatch):
-    monkeypatch.setattr(fullrun, "wait_login", lambda ok, what: None)
+    monkeypatch.setattr(fullrun, "wait_login", lambda ok, what, **k: None)
     monkeypatch.setattr("studyhub.autosync.run", lambda **kw: pytest.fail("senza login non si scarica"))
     fullrun.moodle_phase()
 
@@ -209,7 +209,7 @@ def test_media_track_riprova_tre_volte_e_continua(fr, db, monkeypatch):
     monkeypatch.setattr(fullrun.time, "sleep", lambda s: None)
     logins = []
 
-    def wait_login(ok, what):
+    def wait_login(ok, what, **k):
         logins.append(what)
         return object() if ok else None  # Panopto: login non fatto
 

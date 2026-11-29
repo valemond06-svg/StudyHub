@@ -135,10 +135,15 @@ def test_force_ignora_il_turno_di_notte(ctx, monkeypatch):
     assert s["errori"] == [] and ctx.embedding == 1
 
 
-def test_salta_se_la_elaborazione_completa_e_in_corso(ctx, monkeypatch):
+def test_con_la_elaborazione_completa_in_corso_fa_solo_moodle(ctx, monkeypatch):
+    """29/11/2026: l'elaborazione completa può durare giorni; file e avvisi di Moodle non devono fermarsi."""
     import studyhub.fullrun as fullrun
     monkeypatch.setattr(fullrun, "is_running", lambda: True)
-    assert autosync.run()["file"] == 0 and ctx.eventi == [] and ctx.embedding == 0
+    ctx.corsi_sync[1] = Rep(["corso1/moodle/a.pdf"])
+    ctx.panopto[2] = [_lez("Lez 1")]
+    s = autosync.run(toast=False)
+    assert s["file"] == 1 and s["lezioni"] == 0       # Moodle sì, registrazioni no
+    assert ctx.elaborate == [] and ctx.indicizzati == [] and ctx.embedding == 0
 
 
 def test_conteggi_riepilogo_e_indice_solo_dei_corsi_toccati(ctx):
