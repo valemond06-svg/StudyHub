@@ -5,6 +5,7 @@ del player, quindi le formule escono identiche. Tutto offline.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -120,7 +121,15 @@ def course_pdf(course_id: int) -> Path:
         parts.append({"cls": "lezione", "md": profile.read_text(encoding="utf-8")})
     parts += [{"cls": "lezione", "md": md} for _r, md in notes]
     dest = uni_path(course["folder"]) / "studio_ai" / f"Dispensa_{safe_name(name, 60).replace(' ', '_')}.pdf"
-    return _pdf(parts, dest, name)
+    # Cache: con 90 lezioni la stampa via Chromium supera il minuto. Si rifà solo se il contenuto cambia
+    # (la copertina, che porta la data di oggi, resta fuori dall'impronta).
+    digest = hashlib.sha256(json.dumps(parts[1:], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    stamp = dest.with_suffix(".sha256")
+    if dest.exists() and stamp.exists() and stamp.read_text(encoding="utf-8").strip() == digest:
+        return dest
+    out = _pdf(parts, dest, name)
+    stamp.write_text(digest, encoding="utf-8")
+    return out
 
 
 # --- Anki --------------------------------------------------------------------------

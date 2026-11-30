@@ -15,6 +15,7 @@ export interface AIProblem {
 }
 
 const OK_STATUSES = new Set(["allowed", "allowed_warning"])
+const RECENT_ERROR_S = 48 * 3600
 
 const KIND_LABEL: Record<string, string> = {
   lecture_notes: "Appunti della lezione",
@@ -28,7 +29,11 @@ function looksLikeSubscriptionIssue(msg: string): boolean {
 export function summarizeAIProblems(status?: AIStatusResponse | null, panel?: AIPanelData | null, now = Date.now() / 1000): AIProblem[] {
   const out: AIProblem[] = []
   const usage = status?.usage
-  const errors = panel?.coda?.ultimi_errori ?? []
+  // Solo errori delle ultime 48 ore: uno vecchio (es. abbonamento del 17/11 già risolto) non è un problema di oggi.
+  const errors = (panel?.coda?.ultimi_errori ?? []).filter((e) => {
+    const t = e.data ? Date.parse(e.data) / 1000 : NaN
+    return !Number.isFinite(t) || now - t < RECENT_ERROR_S
+  })
   const subscriptionError = errors.find((e) => looksLikeSubscriptionIssue(e.messaggio ?? ""))
 
   if (usage?.status && !OK_STATUSES.has(usage.status)) {

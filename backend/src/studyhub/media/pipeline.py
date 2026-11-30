@@ -25,7 +25,7 @@ from ..study import riprese
 from ..sync.auth import MoodleSession
 from . import ff, storage
 from .audio import detect_silences, extract_audio
-from .panopto import Panopto, PanoptoSession, list_course_sessions
+from .panopto import Panopto, PanoptoSession, list_course_sessions, session_date
 from .slides import extract_slides
 from .transcribe import transcribe
 
@@ -231,6 +231,11 @@ def process_lecture(lec: dict, course: dict, panopto: Panopto, whisper: bool = T
             info = panopto.delivery_info(ps)
             streams = {("camera" if s.tag.lower() == "dv" else "screen"): s.url for s in panopto.streams(info)}
             langs[:] = info["Delivery"].get("AvailableLanguages") or []
+            if not lec.get("date"):
+                day = session_date(info)
+                if day:
+                    _update(lec["id"], date=day)
+                    lec["date"] = day
             meta = {"panopto": info["Delivery"].get("SessionName"), "duration": info["Delivery"].get("Duration"),
                     "viewer_url": lec["viewer_url"]}
             meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")

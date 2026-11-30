@@ -1,7 +1,7 @@
 import { Link, useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom"
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Play, BookOpen, FlaskConical, HelpCircle, Target, Zap, Download, Upload, Plus, ListMusic, Image as ImageIcon, Loader2, RotateCcw, Video, FileText, AlertTriangle } from "lucide-react"
+import { ArrowLeft, Play, BookOpen, FlaskConical, HelpCircle, Target, Zap, Download, Upload, Plus, ListMusic, Image as ImageIcon, Loader2, RotateCcw, Video, FileText, AlertTriangle, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -447,7 +447,11 @@ export function CorsoDetail() {
           </div>
 
           {lectures.length === 0 ? (
-            <p className="text-neutral-500 dark:text-neutral-400 text-center py-8">Nessuna lezione registrata per questo corso.</p>
+            <div className="rounded-lg border border-dashed p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
+              <p className="font-medium text-foreground">Il docente non pubblica registrazioni per questo corso</p>
+              <p className="mt-1">Né su Panopto né su Moodle ci sono video (controllato il 30/11). Si studia dal materiale: slide e dispense
+                nella scheda «Materiali», argomenti e lezioni interattive nella scheda «Studia».</p>
+            </div>
           ) : (
             <div className="space-y-5">
               {groups.map((group) => group.items.length === 0 ? null : (
@@ -504,9 +508,16 @@ export function CorsoDetail() {
                               <span className="text-xs text-neutral-400 shrink-0">Nessuna sorgente</span>
                             )}
                           </div>
-                          <Button variant="ghost" size="sm" className="mt-2" aria-expanded={materialId === lec.id} onClick={() => toggleMaterial(lec.id)}>
-                            {materialId === lec.id ? "Chiudi appunti e quiz" : "Appunti e quiz"}
-                          </Button>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {lec.has_notes && (
+                              <Link to={`/lezione/${lec.id}/guidata`}>
+                                <Button size="sm" className="gap-1"><Sparkles className="h-4 w-4" />Studiala guidato</Button>
+                              </Link>
+                            )}
+                            <Button variant="ghost" size="sm" aria-expanded={materialId === lec.id} onClick={() => toggleMaterial(lec.id)}>
+                              {materialId === lec.id ? "Chiudi appunti e quiz" : "Appunti e quiz"}
+                            </Button>
+                          </div>
                           {materialId === lec.id && <LecturePanel key={lec.id} lectureId={lec.id} />}
                         </CardContent>
                       </Card>

@@ -244,6 +244,17 @@ describe("ai-health (GET /api/ai/status + /api/ai/pannello)", () => {
     expect(claudeUsagePct(status)).toBe(0)
   })
 
+  it("un errore di 13 giorni fa non è un problema di oggi", () => {
+    const ok = { ...status, usage: { utilization: 0.1, status: "allowed" } }
+    const now = Date.parse("2026-11-30T09:30:00") / 1000
+    const vecchio = { ...panel, coda: { ...panel.coda, ultimi_errori: [
+      { id: 2, kind: "lecture_notes", titolo: "L", messaggio: "subscription past due", data: "2026-11-17T08:03:47" },
+    ] } } as AIPanelData
+    expect(summarizeAIProblems(ok, vecchio, now)).toEqual([])
+    const recente = { ...panel, coda: { ...panel.coda, ultimi_errori: [{ ...vecchio.coda.ultimi_errori[0], data: "2026-11-30T08:00:00" }] } } as AIPanelData
+    expect(summarizeAIProblems(ok, recente, now)[0].title).toContain("abbonamento")
+  })
+
   it("nessun problema se tutto è a posto", () => {
     const ok = { ...status, usage: { utilization: 0.2, status: "allowed" } }
     expect(summarizeAIProblems(ok, { ...panel, coda: { ...panel.coda, ultimi_errori: [] } })).toEqual([])

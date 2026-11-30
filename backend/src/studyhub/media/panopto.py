@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from html import unescape
 from urllib.parse import quote
 from uuid import UUID
@@ -124,6 +125,22 @@ def login_nel_profilo(ctx, page, sesskey: str, course_ids: list[int], attesa_s: 
     if not _keyring_set(KEYRING_SERVICE, KEYRING_PANOPTO_COOKIES, cookies_json):
         COOKIE_FILE.write_text(cookies_json, encoding="utf-8")
     return True
+
+
+_FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
+_ITALIA = timezone(timedelta(hours=1))  # niente tzdata su Windows; le lezioni sono di giorno, la data non cambia
+
+
+def session_date(info: dict) -> str | None:
+    """Data (YYYY-MM-DD, ora italiana) della registrazione da DeliveryInfo: `SessionStartTime` è in secondi dal
+    1601-01-01 UTC (epoca FILETIME di Windows, es. 13440153050 = novembre 2026)."""
+    try:
+        secs = float((info.get("Delivery") or {}).get("SessionStartTime"))
+    except (TypeError, ValueError):
+        return None
+    if not 12_000_000_000 < secs < 14_500_000_000:  # 1981-2060: fuori da qui il dato non è affidabile
+        return None
+    return (_FILETIME_EPOCH + timedelta(seconds=secs)).astimezone(_ITALIA).date().isoformat()
 
 
 class Panopto:

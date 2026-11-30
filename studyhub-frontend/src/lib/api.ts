@@ -242,6 +242,27 @@ function enhanceLecture(lecture: any): Lecture {
   }
 }
 
+/** Lezione guidata (backend/src/studyhub/ai/guided.py). */
+export interface GuidedStep { scritto: string; detto: string }
+export interface GuidedQuestion { domanda: string; opzioni: string[]; corretta: number; perche: string }
+export interface GuidedMoment {
+  titolo: string; inizio_s: number; fine_s: number; idea: string; semplice: string; contesto: string
+  lavagna: GuidedStep[]
+  quaderno: { consegna: string; minuti: number; suggerimento: string; passi: string[]; risultato: string }
+  verifica: GuidedQuestion[]
+}
+export interface GuidedLesson {
+  titolo: string; perche_conta: string; prima_di_iniziare: string[]; momenti: GuidedMoment[]
+  porta_a_casa: string[]; segnali_esame: { citazione: string; inizio_s: number }[]; ascolto: string
+  profilo?: string; lecture_id: number
+}
+export interface GuidedResponse {
+  status: string
+  lesson: GuidedLesson | null
+  audio: Record<string, string>
+  model?: string
+}
+
 function enhanceCourse(course: any): Course {
   return {
     ...course,
@@ -264,6 +285,9 @@ export const api = {
   // Lectures (il JSON grezzo va passato a toLectureMedia in lib/lecture-media.ts)
   getLecture: (id: number) => request<any>(`/api/lectures/${id}`),
   getLectureNotes: (id: number) => request<any>(`/api/lectures/${id}/notes`),
+  getGuidedLesson: (id: number) => request<GuidedResponse>(`/api/lectures/${id}/guided`),
+  prepareGuidedLesson: (id: number) =>
+    request<GuidedResponse>(`/api/lectures/${id}/guided/prepare`, { method: "POST" }),
   generateLectureNotes: (id: number) =>
     request<{ queued: number }>(`/api/lectures/${id}/notes`, { method: "POST" }),
 

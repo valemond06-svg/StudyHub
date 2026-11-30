@@ -20,6 +20,7 @@ const Impostazioni = lazy(() => import("@/pages/Impostazioni").then((m) => ({ de
 const Piano = lazy(() => import("@/pages/Piano").then((m) => ({ default: m.Piano })))
 const Quaderno = lazy(() => import("@/pages/Quaderno").then((m) => ({ default: m.Quaderno })))
 const FlashcardPage = lazy(() => import("@/pages/Flashcard").then((m) => ({ default: m.FlashcardPage })))
+const Guidata = lazy(() => import("@/pages/Guidata").then((m) => ({ default: m.Guidata })))
 const Impara = lazy(() => import("@/pages/Impara").then((m) => ({ default: m.Impara })))
 const Documento = lazy(() => import("@/pages/Documento").then((m) => ({ default: m.Documento })))
 const Benvenuto = lazy(() => import("@/pages/Benvenuto").then((m) => ({ default: m.Benvenuto })))
@@ -185,6 +186,9 @@ function App() {
               } />
               <Route path="/flashcard" element={
                 <Suspense fallback={<Loading />}><FlashcardPage /></Suspense>
+              } />
+              <Route path="/lezione/:lectureId/guidata" element={
+                <Suspense fallback={<Loading />}><Guidata /></Suspense>
               } />
               <Route path="/impara/:topicId" element={
                 <Suspense fallback={<Loading />}><Impara /></Suspense>

@@ -72,3 +72,10 @@ def test_login_url_torna_alla_registrazione():
     q = parse_qs(u.query)
     assert q["instance"] == [P.INSTANCE]
     assert q["ReturnUrl"] == ["/Panopto/Pages/Viewer.aspx?id=" + VIEWER.split("id=")[1] + "&instance=MoodleDidattica"]
+
+
+def test_session_date_da_filetime():
+    assert P.session_date({"Delivery": {"SessionStartTime": 13440153050}}).startswith("2026-11")
+    assert P.session_date({"Delivery": {"SessionStartTime": None}}) is None
+    assert P.session_date({"Delivery": {"SessionStartTime": 5}}) is None
+    assert P.session_date({}) is None

@@ -1128,6 +1128,25 @@ def lecture_topics(lecture_id: int, token: str = Depends(get_current_token)):
                WHERE u.kind='lezione' AND u.ref_id=? AND t.hidden=0 ORDER BY pos""", (lecture_id,))]
 
 
+@app.get("/api/lectures/{lecture_id}/guided")
+def lecture_guided(lecture_id: int, token: str = Depends(get_current_token)):
+    """Lezione guidata (momenti chiave, lavagna, quaderno, voce) o lo stato della sua preparazione."""
+    from ..ai import guided
+    _lecture(lecture_id)
+    return guided.get(lecture_id)
+
+
+@app.post("/api/lectures/{lecture_id}/guided/prepare")
+def lecture_guided_prepare(lecture_id: int, token: str = Depends(get_current_token), _csrf: None = Depends(csrf_protect)):
+    from ..ai import guided
+    from ..ai.lecture_notes import existing
+    _lecture(lecture_id)
+    if not existing(lecture_id):
+        raise HTTPException(409, "Questa lezione non ha ancora gli appunti AI: la lezione guidata parte da quelli.")
+    guided.request(lecture_id)
+    return guided.get(lecture_id)
+
+
 @app.get("/api/study/topics/{topic_id}/lesson")
 def study_lesson(topic_id: int, token: str = Depends(get_current_token)):
     """Legge la lezione interattiva o lo stato della preparazione già richiesta."""

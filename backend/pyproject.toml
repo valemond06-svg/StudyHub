@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "edge-tts>=7.4.1",
     "fastapi>=0.156.7",
     "faster-whisper>=1.2.1",
     "fsrs>=6.3.2",
