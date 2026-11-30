@@ -30,7 +30,7 @@ from pathlib import Path
 from ..config import LOCAL_DIR, settings, get_local_llm_key
 from ..filelock import LockTimeout, file_lock
 from .claude_runner import ClaudeError, RateLimited, run as claude_run
-from .privacy import check_external_allowed, log_provider_selection
+from .privacy import CLAUDE_SUBSCRIPTION_KINDS, check_external_allowed, log_provider_selection
 from .prompt import Prompt
 
 AGY_CWD = LOCAL_DIR / "agy-cwd"
@@ -655,6 +655,10 @@ def modal_configured() -> bool:
 def _providers_for(decision, text: str, kind: str | None, private: bool) -> list[str]:
     """Provider ammessi. Bloccati gli esterni: restano il locale e, se il motivo era solo l'OCR, Modal."""
     order = provider_order()
+    if decision.allowed and kind in CLAUDE_SUBSCRIPTION_KINDS:
+        # Ammesso solo per Claude (abbonamento): prima Sonnet, il 35B di riserva; mai Gemini o Modal.
+        pref = (settings.extra.get("ai_provider") or "auto").lower()
+        return ["claude", "local"] if pref in ("auto", "claude") else ["local"]
     if decision.allowed:
         return order
     allowed = ["local"]
@@ -767,7 +771,8 @@ def run_json_content(system: str, content: list[dict], schema: dict, quality: st
     content = [{k: v for k, v in block.items() if k != "ocr_source"} for block in content]
     content = _validated_vision_content(content)
     decision = check_external_allowed("claude", text, kind=kind, private=private)
-    providers = provider_order() if decision.allowed else ["local"]
+    providers = [p for p in _providers_for(decision, text, kind, private) if p in ("local", "claude")] \
+        if decision.allowed else ["local"]
     if not decision.allowed:
         log_provider_selection("claude", decision)
     vision_error = None

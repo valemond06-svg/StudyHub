@@ -186,7 +186,27 @@ def test_tutor_course_filter_applies_before_thread_limit(client, db):
     assert len(client.get("/api/tutor/threads").json()) == 30
 
 
-@pytest.mark.parametrize("mode", ["local_only", "strict"])
+def test_lecture_notes_strict_manda_la_trascrizione_solo_a_claude(ambiente, monkeypatch):
+    """Dal 30/11/2026 (decisione di Valentino) in strict la trascrizione va a Sonnet con l'abbonamento; Gemini mai."""
+    monkeypatch.setenv("STUDYHUB_PRIVACY_MODE", "strict")
+    monkeypatch.setattr(lecture_notes, "build_input", lambda _: (
+        {}, [{"type": "text", "text": "Spiegazione delle derivate."}], [], "hash",
+    ))
+    monkeypatch.setattr(llm, "_check_local", lambda: True)
+    monkeypatch.setattr(llm, "_agy_exe", lambda: "agy")
+    claude = Mock(side_effect=ClaudeError("fermo qui: la chiamata è arrivata a Claude"))
+    gemini = Mock(side_effect=AssertionError("trascrizione inviata a Gemini"))
+    local = Mock(side_effect=ClaudeError("locale non raggiungibile"))
+    monkeypatch.setattr(llm, "claude_run", claude)
+    monkeypatch.setattr(llm, "_gemini", gemini)
+    monkeypatch.setattr(llm, "_local", local)
+    with pytest.raises(ClaudeError):
+        lecture_notes.process(1)
+    claude.assert_called_once()
+    gemini.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["local_only"])
 def test_lecture_notes_privacy_blocks_external_transcript(ambiente, monkeypatch, mode):
     monkeypatch.setenv("STUDYHUB_PRIVACY_MODE", mode)
     monkeypatch.setattr(lecture_notes, "build_input", lambda _: (
