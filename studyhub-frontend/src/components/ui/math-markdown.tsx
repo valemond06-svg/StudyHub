@@ -149,7 +149,7 @@ function renderFormula(latex: string, displayMode: boolean, key: string | number
       <span
         key={key}
         data-math="inline"
-        className="inline-block max-w-full overflow-x-auto align-middle select-text"
+        className="inline-block max-w-full align-middle select-text"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     )
