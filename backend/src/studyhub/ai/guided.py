@@ -23,6 +23,7 @@ from pathlib import Path
 from ..db import session
 from ..paths import rel_to_uni, uni_path
 from ..study.pedagogia import profilo_corso, testo_per_tutor
+from . import codex_runner
 from .claude_runner import ClaudeError, run as claude_run
 from .lecture_notes import _mmss, _transcript_text, existing as notes_existing
 from .llm import LLMResult, run_json
@@ -142,14 +143,29 @@ def build_input(lecture_id: int) -> tuple[dict, dict, str, str]:
     return lec, course, text, h
 
 
-def _call(text: str) -> LLMResult:
-    decision = check_external_allowed("claude", text, kind="transcript")
-    if decision.allowed:
+def _call(text: str, provider: str = "claude", solo: bool = False) -> LLMResult:
+    """provider: "claude" (Sonnet, quota Pro) o "codex" (quota ChatGPT Plus). Se non va, ripiega sull'altro
+    abbonamento e poi sul locale; mai Gemini/Modal (le trascrizioni restano tra abbonamenti e casa).
+    solo=True: solo quel provider, errore se non risponde (gli script di massa non devono toccare l'altra quota)."""
+    order = ["codex", "claude"] if provider == "codex" else ["claude", "codex"]
+    if solo:
+        order = order[:1]
+    for prov in order:
+        if not check_external_allowed(prov, text, kind="transcript").allowed:
+            continue
         try:
-            res = claude_run(SYSTEM, [{"type": "text", "text": text}], SCHEMA, model=MODEL)
-            return LLMResult(res.data, "claude", res.model, res.duration_s, usage=getattr(res, "usage", None))
-        except ClaudeError as e:
-            log.warning("lezione guidata: Claude non disponibile (%s), ripiego", e)
+            if prov == "claude":
+                res = claude_run(SYSTEM, [{"type": "text", "text": text}], SCHEMA, model=MODEL)
+                return LLMResult(res.data, "claude", res.model, res.duration_s, usage=getattr(res, "usage", None))
+            if codex_runner.available():
+                res = codex_runner.run(SYSTEM, text, SCHEMA)
+                return LLMResult(res.data, "codex", res.model, res.duration_s)
+        except (ClaudeError, codex_runner.CodexError) as e:
+            if solo:
+                raise
+            log.warning("lezione guidata: %s non disponibile (%s), provo il prossimo", prov, e)
+    if solo:
+        raise codex_runner.CodexError(f"{provider} non ammesso per questo testo (privacy) o non installato")
     return run_json(SYSTEM, text, SCHEMA, "accurato", kind="transcript")
 
 
@@ -175,14 +191,15 @@ def existing(lecture_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def generate(lecture_id: int, force: bool = False, voce: bool = True) -> dict:
+def generate(lecture_id: int, force: bool = False, voce: bool = True, provider: str = "claude",
+             solo: bool = False) -> dict:
     lec, course, text, input_hash = build_input(lecture_id)
     prev = existing(lecture_id)
     if prev and prev["input_hash"] == input_hash and not force and uni_path(prev["json_path"]).exists():
         if voce:
             narra(lecture_id)
         return {**prev, "cached": True}
-    res = _call(text)
+    res = _call(text, provider, solo)
     data = _clean(res.data, lec["duration"])
     out_dir = uni_path(course["folder"]) / "studio_ai" / "guidate"
     out_dir.mkdir(parents=True, exist_ok=True)

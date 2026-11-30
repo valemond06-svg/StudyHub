@@ -65,3 +65,9 @@ def test_preferenza_locale_rispettata(provider_finti):
     settings.extra["ai_provider"] = "local"
     assert llm.run_json("sys", TESTO, SCHEMA, kind="transcript").provider == "local"
     assert provider_finti == ["local"]
+
+
+def test_codex_stesse_regole_di_claude():
+    assert check_external_allowed("codex", TESTO, kind="transcript").allowed
+    assert not check_external_allowed("codex", TESTO, kind="transcript", private=True).allowed
+    assert not check_external_allowed("codex", TESTO, kind="exam_answers").allowed

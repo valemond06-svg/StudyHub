@@ -41,3 +41,44 @@ def test_audio_items_coprono_tutto():
 
 def test_voce_senza_markdown_ne_latex():
     assert _pulisci("**Tau** vale $RC$ \\cdot  # titolo") == "Tau vale RC titolo"
+
+
+class _Res:
+    def __init__(self, model):
+        self.data, self.model, self.duration_s = {"momenti": []}, model, 1.0
+
+
+def _finti(monkeypatch, codex_giu=False):
+    chiamati = []
+    monkeypatch.setattr(guided, "claude_run", lambda *a, **k: chiamati.append("claude") or _Res("sonnet"))
+
+    def codex(*a, **k):
+        chiamati.append("codex")
+        if codex_giu:
+            raise guided.codex_runner.CodexRateLimited("usage limit")
+        return _Res("codex:default")
+
+    monkeypatch.setattr(guided.codex_runner, "run", codex)
+    monkeypatch.setattr(guided.codex_runner, "available", lambda: True)
+    monkeypatch.setattr(guided, "run_json", lambda *a, **k: chiamati.append("local") or _Res("35b"))
+    return chiamati
+
+
+def test_codex_prima_poi_sonnet(monkeypatch):
+    chiamati = _finti(monkeypatch, codex_giu=True)
+    assert guided._call("filtri passa basso", "codex").provider == "claude"
+    assert chiamati == ["codex", "claude"]
+
+
+def test_solo_codex_non_tocca_la_quota_claude(monkeypatch):
+    import pytest
+    chiamati = _finti(monkeypatch, codex_giu=True)
+    with pytest.raises(guided.codex_runner.CodexRateLimited):
+        guided._call("filtri passa basso", "codex", solo=True)
+    assert chiamati == ["codex"]
+
+
+def test_codex_mai_con_dati_sensibili(monkeypatch):
+    chiamati = _finti(monkeypatch)
+    guided._call("IBAN IT60X0542811101000000123456", "codex")
+    assert chiamati == ["local"]

@@ -175,6 +175,9 @@ PRIVATE_KINDS = frozenset({
 # Deciso da Valentino il 30/11/2026: trascrizioni delle lezioni a Sonnet, per appunti e lezioni guidate migliori e per
 # liberare il 35B del fisso. Restano a casa se il testo ha dati sensibili, se è materiale OCR o se il job è privato.
 CLAUDE_SUBSCRIPTION_KINDS = frozenset({"transcript"})
+# Deciso da Valentino il 30/11/2026 (sera): anche Codex (abbonamento ChatGPT Plus, quota separata) per le lezioni guidate.
+# Stesse regole di Claude: mai Gemini o Modal, mai testi sensibili, OCR o job privati.
+SUBSCRIPTION_PROVIDERS = frozenset({"claude", "codex"})
 
 
 def check_external_allowed(
@@ -209,7 +212,7 @@ def check_external_allowed(
 
     # Contesto job corrente
     ctx = current_scope()
-    private_kinds = PRIVATE_KINDS - CLAUDE_SUBSCRIPTION_KINDS if provider == "claude" else PRIVATE_KINDS
+    private_kinds = PRIVATE_KINDS - CLAUDE_SUBSCRIPTION_KINDS if provider in SUBSCRIPTION_PROVIDERS else PRIVATE_KINDS
     is_private_job = private or ctx["private"] or (kind and kind in private_kinds) or (ctx["kinds"] & private_kinds)
 
     if is_private_job:
