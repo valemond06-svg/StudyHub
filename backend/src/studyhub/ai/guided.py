@@ -281,9 +281,16 @@ def narra(lecture_id: int, force: bool = False) -> dict[str, str] | None:
             else:
                 pending.append((name, text))
 
-        # Invalida gli hash prima di sostituire i file, anche se il batch viene interrotto.
-        if cached != manifest or not has_manifest:
-            _save_manifest(manifest_path, cached)
+        # Invalida gli hash prima di sostituire i file, anche se il batch viene interrotto. Eccezione (01/12/2026): una clip
+        # con lo stesso testo nella voce edge resta finché non arriva quella nuova, così un calo di rete durante il cambio
+        # di voce non lascia la lezione muta (alle 17:53 del 01/12 nove lezioni erano rimaste senza audio).
+        keep = dict(cached)
+        for name, text in pending:
+            if not force and manifest.get(name) == _audio_hash(tts.VOICE, text) and (adir / name).is_file():
+                keep[name] = manifest[name]
+        if keep != manifest or not has_manifest:
+            _save_manifest(manifest_path, keep)
+        cached = keep
         if pending:
             edge_fallbacks: set[str] = set()
             written = tts.synthesize_many(pending, adir, edge_fallbacks=edge_fallbacks)

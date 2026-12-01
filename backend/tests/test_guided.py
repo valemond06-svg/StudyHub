@@ -207,6 +207,36 @@ def test_modal_aggiorna_manifest_al_cambio_motore_e_testo(lezione_guidata, monke
     edge.assert_not_called()
 
 
+def test_cambio_voce_conserva_clip_edge_fino_alla_sintesi_modal(lezione_guidata, monkeypatch):
+    data, adir = lezione_guidata
+    items = guided._audio_items(data)
+    monkeypatch.setattr(tts, "synthesize", _scrivi_edge)
+    urls = {name: f"guidata/{name}" for name, _ in items}
+    assert guided.narra(1) == urls
+    manifest_path = adir / "voce.json"
+    manifest_edge = {name: _hash_voce(tts.VOICE, text) for name, text in items}
+    assert json.loads(manifest_path.read_text(encoding="utf-8")) == manifest_edge
+
+    settings.extra.update(tts_engine="kokoro", tts_voice="im_nicola")
+    remote = Mock(side_effect=ConnectionError)
+    _modal_finto(monkeypatch, remote)
+    edge = Mock(side_effect=RuntimeError)
+    monkeypatch.setattr(tts, "synthesize", edge)
+
+    assert guided.narra(1) == urls
+    remote.assert_called_once()
+    assert edge.call_count == len(items)
+    assert json.loads(manifest_path.read_text(encoding="utf-8")) == manifest_edge
+    assert all((adir / name).read_bytes() == b"edge" for name in urls)
+
+    remote.side_effect = _clip_modal
+    assert guided.narra(1) == urls
+    assert all((adir / name).read_bytes() == b"modal" for name in urls)
+    assert json.loads(manifest_path.read_text(encoding="utf-8")) == {
+        name: _hash_voce("kokoro:im_nicola", text) for name, text in items
+    }
+
+
 @pytest.mark.parametrize(("engine", "cls"), [("chatterbox", "Chatterbox"), ("qwen3", "Qwen3")])
 def test_modal_suddivide_i_batch_e_carica_il_campione(engine, cls, config_voce, tmp_path, monkeypatch):
     directory = tmp_path / "voci"
