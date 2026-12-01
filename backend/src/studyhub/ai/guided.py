@@ -20,7 +20,9 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from ..config import LOCAL_DIR
 from ..db import session
+from ..filelock import file_lock
 from ..paths import rel_to_uni, uni_path
 from ..study.pedagogia import profilo_corso, testo_per_tutor
 from . import codex_runner
@@ -233,27 +235,64 @@ def _audio_items(data: dict) -> list[tuple[str, str]]:
     return items
 
 
-def narra(lecture_id: int) -> dict:
-    """Genera gli mp3 che mancano (o il cui testo è cambiato). Ritorna {file: url relativo}."""
+def _save_manifest(path: Path, manifest: dict[str, str]) -> None:
+    part = path.with_suffix(".part")
+    try:
+        part.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _audio_hash(voice: str, text: str) -> str:
+    return hashlib.sha256(f"{voice}\x00{text}".encode()).hexdigest()[:16]
+
+
+def narra(lecture_id: int, force: bool = False) -> dict[str, str] | None:
+    """Genera gli mp3 mancanti o cambiati, oppure tutti con force. None se la lezione resta in locale."""
     from ..media import tts
     row = existing(lecture_id)
     if not row:
         raise KeyError(lecture_id)
-    data = json.loads(uni_path(row["json_path"]).read_text(encoding="utf-8"))
     with session() as db:
         folder = db.execute("SELECT folder FROM lectures WHERE id=?", (lecture_id,)).fetchone()[0]
     adir = uni_path(folder) / "guidata"
-    adir.mkdir(parents=True, exist_ok=True)
     manifest_path = adir / "voce.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
-    for name, text in _audio_items(data):
-        h = hashlib.sha256(f"{tts.VOICE}\x00{text}".encode()).hexdigest()[:16]
-        if manifest.get(name) == h and (adir / name).exists():
-            continue
-        tts.synthesize(text, adir / name)
-        manifest[name] = h
-        manifest_path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
-    return {n: f"guidata/{n}" for n in manifest}
+    with file_lock(LOCAL_DIR / "locks" / f"guided-tts-{lecture_id}.lock", "lezione guidata"):
+        data = json.loads(uni_path(row["json_path"]).read_text(encoding="utf-8"))
+        provider = (data.get("provider") or "").strip().lower()
+        models = [model.strip().lower() for model in (row["model"], data.get("model")) if model]
+        if provider == "local" or not models or any(
+            not model.startswith(("claude", "codex", "sonnet")) for model in models
+        ):
+            log.info("Lezione guidata %s: voce locale non ancora disponibile", lecture_id)
+            return None
+        adir.mkdir(parents=True, exist_ok=True)
+        has_manifest = manifest_path.is_file()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if has_manifest else {}
+        voice = tts.voice_id()
+        cached = {}
+        pending = []
+        hashes = {}
+        for name, text in _audio_items(data):
+            hashes[name] = _audio_hash(voice, text)
+            if not force and manifest.get(name) == hashes[name] and (adir / name).is_file():
+                cached[name] = hashes[name]
+            else:
+                pending.append((name, text))
+
+        # Invalida gli hash prima di sostituire i file, anche se il batch viene interrotto.
+        if cached != manifest or not has_manifest:
+            _save_manifest(manifest_path, cached)
+        if pending:
+            edge_fallbacks: set[str] = set()
+            written = tts.synthesize_many(pending, adir, edge_fallbacks=edge_fallbacks)
+            if written:
+                for name, text in pending:
+                    if name in written:
+                        cached[name] = _audio_hash(tts.VOICE, text) if name in edge_fallbacks else hashes[name]
+                _save_manifest(manifest_path, cached)
+        return {name: f"guidata/{name}" for name in cached}
 
 
 def get(lecture_id: int) -> dict:
@@ -266,7 +305,10 @@ def get(lecture_id: int) -> dict:
     with session() as db:
         folder = db.execute("SELECT folder FROM lectures WHERE id=?", (lecture_id,)).fetchone()[0]
     adir = uni_path(folder) / "guidata"
-    audio = {p.name: f"guidata/{p.name}" for p in adir.glob("*.mp3")} if adir.exists() else {}
+    manifest_path = adir / "voce.json"
+    names = (json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file()
+             else (p.name for p in adir.glob("*.mp3")))
+    audio = {name: f"guidata/{name}" for name in names if (adir / name).is_file()}
     return {"status": st or "pronta", "lesson": data, "audio": audio, "model": row["model"],
             "created_at": row["created_at"]}
 

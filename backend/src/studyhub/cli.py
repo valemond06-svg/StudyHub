@@ -261,6 +261,55 @@ def ai_lesson(
             console.print(f"[yellow]Embeddings rimandati ({e}); gli appunti sono già cercabili per parole chiave.[/]")
 
 
+@app.command("voce-tutte")
+def voce_tutte(
+    limite: int = typer.Option(None, min=0, help="Numero massimo di lezioni"),
+    corso: int = typer.Option(None, help="ID del corso"),
+):
+    """Rigenera la voce delle lezioni guidate già esistenti."""
+    from .ai import guided
+    from .media.ff import probe
+    from .paths import uni_path
+
+    with session() as db:
+        rows = db.execute(
+            "SELECT l.id, l.title, l.folder FROM lectures l "
+            "WHERE (? IS NULL OR l.course_id = ?) "
+            "AND EXISTS (SELECT 1 FROM ai_outputs a WHERE a.kind = ? AND a.target_id = l.id) "
+            "ORDER BY l.course_id, l.date, l.number, l.id LIMIT ?",
+            (corso, corso, guided.KIND, -1 if limite is None else limite),
+        ).fetchall()
+    if not rows:
+        console.print("Nessuna lezione guidata da rigenerare.")
+        return
+
+    failed = False
+    saltate = 0
+    try:
+        for i, row in enumerate(rows, 1):
+            console.print(f"[{i}/{len(rows)}] {row['title']}", markup=False)
+            try:
+                audio = guided.narra(row["id"], force=True)
+                if audio is None:
+                    saltate += 1
+                    console.print("  Voce locale non ancora disponibile.")
+                    continue
+                folder = uni_path(row["folder"])
+                seconds = sum(probe(folder / path)["duration"] for path in audio.values())
+            except (KeyError, OSError, RuntimeError, ValueError) as exc:
+                console.print(f"  Errore: {exc}", markup=False)
+                failed = True
+                continue
+            console.print(f"  {len(audio)} clip · {seconds:.1f} s di audio")
+    except KeyboardInterrupt:
+        console.print("Rigenerazione interrotta.")
+        raise typer.Exit(130) from None
+    finally:
+        console.print(f"Lezioni saltate per privacy: {saltate}")
+    if failed:
+        raise typer.Exit(1)
+
+
 @app.command("ocr")
 def ocr_cmd(limit: int = typer.Option(None, help="Massimo di PDF da leggere in questo giro")):
     """Legge i PDF scansionati o senza testo nel rispetto della privacy e ne crea le unità di studio."""

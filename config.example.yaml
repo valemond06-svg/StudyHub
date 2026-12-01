@@ -25,6 +25,11 @@ extra_active_courses:
 # Trascrizione: auto = GPU NVIDIA se c'è, altrimenti CPU (più lenta). Oppure: cuda | cpu
 # whisper_device: auto
 
+# Voce lezioni guidate: edge (predefinito) | chatterbox | qwen3 | kokoro.
+# tts_engine: edge
+# Kokoro: if_sara (predefinita) o im_nicola. Chatterbox/Qwen3: nome dei file .wav e .txt in ~/.studyhub/voci.
+# tts_voice: if_sara
+
 # Video e audio pesanti su Google Drive (studyhub media-migrate --root ...). Facoltativo.
 # media_root: G:/Il mio Drive/StudyHub
 
