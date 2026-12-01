@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from ..ai.privacy import analyze_sensitivity
@@ -15,7 +16,8 @@ VOICE = "it-IT-DiegoNeural"
 RISERVE = ("it-IT-ElsaNeural", "it-IT-IsabellaNeural")  # Giuseppe Multilingual chiude la connessione su testi lunghi
 RATE = "+0%"
 _MODAL_CLASSES = {"chatterbox": "Chatterbox", "qwen3": "Qwen3", "kokoro": "Kokoro"}
-_MODAL_BATCH_SIZE = 40
+_MODAL_BATCH_SIZE = 6
+_MODAL_PARALLEL = 4
 
 
 def _voice_config() -> tuple[str, str]:
@@ -84,29 +86,37 @@ def _synthesize_modal(engine: str, voice_name: str, items: list[tuple[str, str]]
         log.warning("Voce %s indisponibile (%s), uso Edge", engine, type(exc).__name__)
         return {}
 
+    batch_count = (len(items) + _MODAL_BATCH_SIZE - 1) // _MODAL_BATCH_SIZE
+    ordered = sorted(items, key=lambda item: len(item[1]), reverse=True)
+    batches = [ordered[i::batch_count] for i in range(batch_count)]
+
     written = {}
-    for start in range(0, len(items), _MODAL_BATCH_SIZE):
-        batch = items[start:start + _MODAL_BATCH_SIZE]
-        try:
-            response = narrate.remote([{"name": name, "text": text} for name, text in batch], voice)
-            results = {item["name"]: item for item in response}
-        except Exception as exc:  # noqa: BLE001 - errore di rete o del servizio
-            log.warning("Voce %s: batch fallito (%s), uso Edge per %d clip", engine, type(exc).__name__, len(batch))
-            continue
-        for name, _ in batch:
-            item = results.get(name, {})
-            mp3 = item.get("mp3")
-            if "error" in item or not isinstance(mp3, bytes) or not mp3:
-                log.warning("Voce %s: clip %s non riuscita, uso Edge", engine, name)
-                continue
-            dest = dest_dir / name
-            part = dest.with_suffix(".part")
+    with ThreadPoolExecutor(max_workers=_MODAL_PARALLEL) as executor:
+        pending = {
+            executor.submit(narrate.remote, [{"name": name, "text": text} for name, text in batch], voice): batch
+            for batch in batches
+        }
+        for future in as_completed(pending):
+            batch = pending.pop(future)
             try:
-                part.write_bytes(mp3)
-                part.replace(dest)
-            finally:
-                part.unlink(missing_ok=True)
-            written[name] = dest
+                results = {item["name"]: item for item in future.result()}
+            except Exception as exc:  # noqa: BLE001 - errore di rete o del servizio
+                log.warning("Voce %s: batch fallito (%s), uso Edge per %d clip", engine, type(exc).__name__, len(batch))
+                continue
+            for name, _ in batch:
+                item = results.get(name, {})
+                mp3 = item.get("mp3")
+                if "error" in item or not isinstance(mp3, bytes) or not mp3:
+                    log.warning("Voce %s: clip %s non riuscita, uso Edge", engine, name)
+                    continue
+                dest = dest_dir / name
+                part = dest.with_suffix(".part")
+                try:
+                    part.write_bytes(mp3)
+                    part.replace(dest)
+                finally:
+                    part.unlink(missing_ok=True)
+                written[name] = dest
     return written
 
 

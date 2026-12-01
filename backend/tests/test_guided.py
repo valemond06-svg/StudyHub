@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sys
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -219,9 +220,38 @@ def test_modal_suddivide_i_batch_e_carica_il_campione(engine, cls, config_voce, 
     items = [(f"{i}.mp3", "**Formule**") for i in range(41)]
     out = tts.synthesize_many(items, tmp_path / "audio")
     lookup.assert_called_once_with("studyhub-tts", cls)
-    assert [len(call.args[0]) for call in remote.call_args_list] == [40, 1]
+    assert sorted(len(call.args[0]) for call in remote.call_args_list) == [5, 6, 6, 6, 6, 6, 6]
     assert all(call.args[1] == {"wav": b"wav", "text": "Frase di riferimento"} for call in remote.call_args_list)
     assert set(out) == {name for name, _ in items}
+
+
+def test_modal_esegue_quattro_batch_in_parallelo_e_isola_il_fallimento(config_voce, tmp_path, monkeypatch):
+    settings.extra["tts_engine"] = "kokoro"
+    items = [(f"{i}.mp3", "Circuiti " * (25 - i)) for i in range(25)]
+    insieme = Barrier(4, timeout=5)
+
+    def narrate(batch, voice):
+        primo = batch[0]["name"]
+        if primo in {"0.mp3", "1.mp3", "2.mp3", "3.mp3"}:
+            insieme.wait()
+        if primo == "0.mp3":
+            raise ConnectionError
+        return _clip_modal(batch, voice)
+
+    remote = Mock(side_effect=narrate)
+    _modal_finto(monkeypatch, remote)
+    edge = Mock(side_effect=_scrivi_edge)
+    monkeypatch.setattr(tts, "synthesize", edge)
+    falliti = set()
+
+    paths = tts.synthesize_many(items, tmp_path, edge_fallbacks=falliti)
+
+    assert remote.call_count == 5
+    assert falliti == {f"{i}.mp3" for i in range(0, 25, 5)}
+    assert edge.call_count == len(falliti)
+    assert {name: path.read_bytes() for name, path in paths.items()} == {
+        name: b"edge" if name in falliti else b"modal" for name, _ in items
+    }
 
 
 @pytest.mark.parametrize("batch_fallito", [False, True])
