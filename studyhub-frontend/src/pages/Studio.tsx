@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, Play, Square, Timer, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MathInline } from "@/components/ui/math-markdown"
 import { api, ApiError, describeError } from "@/lib/api"
+import { scheduledPlanKey } from "@/lib/study-navigation"
 import { QuestionCard } from "@/components/studio/QuestionCard"
 import { SchedaCard } from "@/components/studio/SchedaCard"
 import { SessionSummary } from "@/components/studio/SessionSummary"
@@ -94,6 +95,7 @@ function StudioPage() {
       duration={choice.duration}
       focusTopic={choice.focusTopic}
       resumeId={choice.resumeId}
+      blockId={searchParams.get("block_id") || undefined}
       onAbandon={() => setChoice(null)}
     />
   )
@@ -267,12 +269,13 @@ type LoadState =
   | { status: "error"; message: string; notFound: boolean }
   | { status: "ready" }
 
-function StudioSession({ courseId, duration, focusTopic, resumeId, onAbandon }: {
+function StudioSession({ courseId, duration, focusTopic, resumeId, blockId, onAbandon }: {
   courseId: number
   duration: number
   focusTopic?: number
   /** Sessione aperta da riprendere (da GET /api/study/{id}/sessions/open); senza, se ne crea una nuova. */
   resumeId?: number
+  blockId?: string
   onAbandon: () => void
 }) {
   const navigate = useNavigate()
@@ -310,7 +313,7 @@ function StudioSession({ courseId, duration, focusTopic, resumeId, onAbandon }: 
   }, [])
 
   const loadSession = useCallback(() => {
-    const call = resumeId ? api.getSession(resumeId) : api.createSession(courseId, duration, focusTopic)
+    const call = resumeId ? api.getSession(resumeId) : api.createSession(courseId, duration, focusTopic, blockId)
     call
       .then(open)
       .catch((err) => setLoad({
@@ -318,7 +321,7 @@ function StudioSession({ courseId, duration, focusTopic, resumeId, onAbandon }: 
         message: describeError(err, "Impossibile caricare la sessione di studio."),
         notFound: err instanceof ApiError && err.status === 404,
       }))
-  }, [resumeId, courseId, duration, focusTopic, open])
+  }, [resumeId, courseId, duration, focusTopic, blockId, open])
 
   useEffect(() => {
     if (requested.current || !(courseId > 0)) return
@@ -363,6 +366,7 @@ function StudioSession({ courseId, duration, focusTopic, resumeId, onAbandon }: 
         void queryClient.invalidateQueries({ queryKey: ["plan"] })
         void queryClient.invalidateQueries({ queryKey: ["study"] })
         void queryClient.invalidateQueries({ queryKey: ["studyCourses"] })
+        void queryClient.invalidateQueries({ queryKey: scheduledPlanKey })
       })
       .catch((err) => setFinishError(describeError(err, "Impossibile salvare la fine della sessione.")))
       .finally(() => { finishBusy.current = false; setFinishing(false) })

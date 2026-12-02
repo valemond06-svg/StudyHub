@@ -535,6 +535,35 @@ MIGRATIONS = [
         SELECT id FROM documents WHERE studyhub_ocr_cached(sha256)
         UNION SELECT ref_id FROM study_units WHERE kind='documento' AND ocr_source=1);
     """,
+    """
+    CREATE TABLE plan_done (
+        item_id TEXT PRIMARY KEY NOT NULL,
+        done_at TEXT NOT NULL,
+        minutes INTEGER
+    );
+    ALTER TABLE study_sessions ADD COLUMN block_id TEXT;
+    ALTER TABLE focus_sessions ADD COLUMN block_id TEXT;
+    """,
+    """
+    WITH targets(course_id, day, stage) AS (VALUES
+        (22495, '2027-01-18', 'arretrato'), -- Algebra
+        (25706, '2027-01-22', 'corrente'),  -- Elettronica
+        (25291, '2027-01-26', 'corrente'),  -- Visione artificiale
+        (25713, '2027-01-30', 'corrente'),  -- Sistemi operativi
+        (25782, '2027-02-04', 'corrente'),  -- AMM
+        (21965, '2027-02-08', 'arretrato'), -- Analisi 2
+        (24271, '2027-02-12', 'corrente'),  -- Metodi statistici
+        (25777, '2027-02-17', 'corrente')   -- Elettromagnetismo
+    )
+    INSERT INTO exams (course_id, date, note, created_at)
+    SELECT c.id, t.day, 'obiettivo provvisorio', datetime('now', 'localtime')
+    FROM targets t JOIN courses c ON c.id=t.course_id
+    WHERE c.active=1 AND c.passed=0 AND c.stage=t.stage
+      AND t.day >= date('now', 'localtime')
+      AND NOT EXISTS (
+          SELECT 1 FROM exams e WHERE e.course_id=c.id AND e.date >= date('now', 'localtime')
+      );
+    """,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.

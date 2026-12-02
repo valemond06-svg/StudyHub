@@ -18,6 +18,7 @@ import logging
 import queue
 import threading
 from datetime import datetime
+from math import floor
 from pathlib import Path
 
 from ..config import LOCAL_DIR
@@ -302,6 +303,13 @@ def narra(lecture_id: int, force: bool = False) -> dict[str, str] | None:
         return {name: f"guidata/{name}" for name in cached}
 
 
+def estimated_minutes(lesson: dict) -> int:
+    """Tempo degli spezzoni, del quaderno e delle altre fasi della lezione."""
+    total = sum((m["fine_s"] - m["inizio_s"]) / 60 + m["quaderno"]["minuti"] + 4
+                for m in lesson["momenti"])
+    return floor(total + 0.5)
+
+
 def get(lecture_id: int) -> dict:
     """Lezione guidata pronta per la pagina, con lo stato della preparazione."""
     row = existing(lecture_id)
@@ -317,7 +325,7 @@ def get(lecture_id: int) -> dict:
              else (p.name for p in adir.glob("*.mp3")))
     audio = {name: f"guidata/{name}" for name in names if (adir / name).is_file()}
     return {"status": st or "pronta", "lesson": data, "audio": audio, "model": row["model"],
-            "created_at": row["created_at"]}
+            "created_at": row["created_at"], "estimated_minutes": estimated_minutes(data)}
 
 
 # --- coda in background (un lavoro alla volta, dentro il server) -------------------------------------------

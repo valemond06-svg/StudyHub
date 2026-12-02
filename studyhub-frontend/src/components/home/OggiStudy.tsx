@@ -3,15 +3,16 @@ import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { studyApi } from "@/lib/api-study"
-import { formatStudyDate, useStudyPlan } from "@/lib/study-navigation"
+import { formatStudyDate, scheduledDay, scheduledExams, useScheduledPlan } from "@/lib/study-navigation"
 import { PlanBlockRow } from "@/components/study/PlanBlockRow"
 import { StudyError, studyMuted } from "@/components/study/StudyFields"
 
 export function OggiStudy() {
-  const missedDay = useStudyPlan((state) => state.missedDay)
-  const week = useQuery({ queryKey: ["study-week", undefined, missedDay], queryFn: () => studyApi.week(undefined, missedDay) })
+  const week = useScheduledPlan()
   const review = useQuery({ queryKey: ["review-today"], queryFn: () => studyApi.review(undefined, 1) })
-  const today = week.data?.days[0]
+  const plan = week.data
+  const today = plan && scheduledDay(plan, plan.today)
+  const exams = plan && scheduledExams(plan).filter((exam) => exam.date >= plan.today).slice(0, 3)
 
   return (
     <section aria-label="Studio di oggi" className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -23,7 +24,8 @@ export function OggiStudy() {
         <CardContent className="space-y-2">
           <StudyError error={week.error} />
           {week.isPending && <p className={studyMuted}>Caricamento piano…</p>}
-          {today && <p className={studyMuted}>{today.planned_minutes} min pianificati · {today.available_minutes} min disponibili</p>}
+          {plan?.stale && <p className={studyMuted}>Piano del Brain non aggiornato.</p>}
+          {today?.capacity && <p className={studyMuted}>{today.capacity.used} min pianificati · {today.capacity.cap} min disponibili</p>}
           {today && (today.blocks.length ? <ul>{today.blocks.map((block) => <PlanBlockRow key={block.id} block={block} />)}</ul> : <p className={studyMuted}>Nessuna attività in programma oggi.</p>)}
         </CardContent>
       </Card>
@@ -43,12 +45,15 @@ export function OggiStudy() {
         <Card>
           <CardHeader><CardTitle>Prossimi appelli</CardTitle></CardHeader>
           <CardContent>
-            {week.data && (week.data.exams.length ? (
+            {exams && (exams.length ? (
               <ul className="space-y-2 text-sm">
-                {week.data.exams.slice(0, 3).map((exam) => (
-                  <li key={exam.id} className="flex items-baseline justify-between gap-3">
+                {exams.map((exam) => (
+                  <li key={exam.local?.id ?? `${exam.course_id}:${exam.date}`} className="flex items-baseline justify-between gap-3">
                     <Link to="/piano#appelli" className="min-w-0 break-words font-medium hover:underline">{exam.course}</Link>
-                    <span className="shrink-0 text-right text-neutral-500">{exam.days_left ? `Tra ${exam.days_left} ${exam.days_left === 1 ? "giorno" : "giorni"}` : "Oggi"}<br />{formatStudyDate(exam.date)}</span>
+                    <span className="shrink-0 text-right text-neutral-500">
+                      {exam.local && <>{exam.local.days_left ? `Tra ${exam.local.days_left} ${exam.local.days_left === 1 ? "giorno" : "giorni"}` : "Oggi"}<br /></>}
+                      {formatStudyDate(exam.date)} · {exam.provisional ? "Provvisorio" : "Appello ufficiale"}
+                    </span>
                   </li>
                 ))}
               </ul>

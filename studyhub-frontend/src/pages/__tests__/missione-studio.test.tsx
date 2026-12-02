@@ -20,7 +20,7 @@ const calls: { route: string; body: unknown }[] = []
 const defaults: Record<string, unknown> = {
   "GET /api/courses": [f.course],
   "GET /api/courses/7/lectures": [f.lecture],
-  "GET /api/plan/week": f.week,
+  "GET /api/plan/scheduled": f.scheduled,
   "GET /api/settings/availability": f.availability,
 }
 
@@ -54,21 +54,41 @@ afterEach(() => {
 
 describe("Oggi e piano", () => {
   it("mostra minuti, arretrato, conto alla rovescia e collegamenti ai blocchi", async () => {
-    backend((route) => route === "GET /api/review/today?limit=1" ? Response.json(f.review) : undefined)
+    backend((route) => {
+      if (route === "GET /api/review/today?limit=1") return Response.json(f.review)
+      if (route === "GET /api/plan/scheduled") return Response.json({
+        ...f.scheduled,
+        blocks: [
+          f.scheduledBlock,
+          { ...f.scheduledBlock, id: "guidata:9@oggi", item_id: "guidata:9", title: "Lezione guidata",
+            kind: "guidata", link: "/guidata/9", start: "10:00", end: "10:25" },
+          { ...f.scheduledBlock, id: "guidata:42@domani", date: "2026-11-26", title: "Lezione di domani" },
+        ],
+      })
+    })
     mount(<OggiStudy />)
-    expect((await screen.findByRole("link", { name: /Esercizi · Cambio di base/ })).getAttribute("href")).toBe("/studio/7?duration=25&topic=17")
+    expect((await screen.findByRole("link", { name: /Esercizi · Cambio di base/ })).getAttribute("href")).toBe("/studio/7?duration=25&topic=17&block_id=esercizi%3A7%3A17")
+    expect(screen.getAllByRole("link", { name: /^Inizia / }).map((link) => link.getAttribute("aria-label")))
+      .toEqual(["Inizia Lezione guidata", "Inizia Esercizi · Cambio di base"])
+    expect(screen.getByText(/15:40–16:05/)).toBeDefined()
     expect(await screen.findByText("3 min")).toBeDefined()
     expect(screen.getByText("7 carte dovute · 4 in arretrato")).toBeDefined()
     expect(screen.getByText(/Tra 6 giorni/)).toBeDefined()
     expect(screen.getByRole("link", { name: "Ripassa le flashcard" }).getAttribute("href")).toBe("/flashcard?ripasso=1")
-    fireEvent.click(screen.getByRole("button", { name: "Avvia focus per Cambio di base" }))
-    expect(useFocusDraft.getState().draft).toEqual({ courseId: 7, task: "Esercizi · Cambio di base", minutes: 25 })
+    fireEvent.click(screen.getByRole("button", { name: "Avvia focus per Esercizi · Cambio di base" }))
+    expect(useFocusDraft.getState().draft).toEqual({
+      courseId: 7, task: "Esercizi · Cambio di base", minutes: 25, blockId: "esercizi:7:17",
+    })
   })
 
   it("salva ore e giorni liberi e presenta i blocchi ricalcolati", async () => {
     backend((route, body) => {
       if (route === "PUT /api/settings/availability") return Response.json(body)
-      if (route === "POST /api/plan/recompute" || route === `GET /api/plan/week?missed_day=${f.day}`) return Response.json(f.recomputed)
+      if (route === "POST /api/plan/skip") return new Response(null, { status: 204 })
+      if (route === `GET /api/plan/scheduled?missed_day=${f.day}`) return Response.json({
+        ...f.scheduled, stale: true, blocks: [{ ...f.scheduledBlock, date: "2026-11-26", start: null, end: null }],
+        changes: [{ ...f.recomputed.changes[0], title: f.scheduledBlock.title, course: f.scheduledBlock.course }],
+      })
     })
     mount(<Piano />, "/piano")
     fireEvent.change(await screen.findByLabelText("Lunedì"), { target: { value: "1.5" } })
@@ -79,8 +99,31 @@ describe("Oggi e piano", () => {
     expect(calls).toContainEqual({ route: "PUT /api/settings/availability", body: { hours_by_weekday: [1.5, 2, 2, 2, 2, 1, 0], days_off: ["2026-11-29", "2026-11-30"] } })
     fireEvent.click(await screen.findByRole("button", { name: "Ho saltato oggi" }))
     expect(await screen.findByText(/Esercizi · Cambio di base.+Nuova data/)).toBeDefined()
-    expect(calls).toContainEqual({ route: "POST /api/plan/recompute", body: { missed_day: f.day, start: f.day } })
+    expect(await screen.findByText("Piano del Brain non aggiornato.")).toBeDefined()
+    expect(calls).toContainEqual({ route: "POST /api/plan/skip", body: { date: f.day } })
     expect(useStudyPlan.getState().missedDay).toBe(f.day)
+  })
+
+  it("mostra il motivo dei blocchi senza spazio, gli obiettivi e consente fatto e annulla", async () => {
+    let done = false
+    backend((route) => {
+      if (route === "POST /api/plan/done") { done = true; return new Response(null, { status: 204 }) }
+      if (route === "DELETE /api/plan/done/esercizi%3A7%3A17") { done = false; return new Response(null, { status: 204 }) }
+      if (route === "GET /api/plan/scheduled") return Response.json({
+        ...f.scheduled, blocks: [{ ...f.scheduledBlock, done }],
+        unscheduled: [{ item_id: "teoria:7:18", course: "Algebra", minutes: 40, due: f.day, reason: "Capienza esaurita" }],
+        exams: [...f.scheduled.exams, { course_id: 8, course: "Analisi 2", date: "2027-02-08", kind: "obiettivo" }],
+      })
+    })
+    mount(<Piano />, "/piano")
+    fireEvent.click(await screen.findByText("Non ci sta (1)"))
+    expect(screen.getByText(/Capienza esaurita/)).toBeDefined()
+    expect(screen.getByText(/Provvisorio/)).toBeDefined()
+    expect(screen.getByText(/Appello ufficiale/)).toBeDefined()
+    fireEvent.click(screen.getByRole("button", { name: "Fatto" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Annulla" }))
+    expect(await screen.findByRole("button", { name: "Fatto" })).toBeDefined()
+    expect(calls).toContainEqual({ route: "POST /api/plan/done", body: { id: "esercizi:7:17", minutes: 25 } })
   })
 
   it("modifica con un solo PUT e ripete la stessa operazione in caso di errore", async () => {

@@ -106,11 +106,46 @@ export interface PlanWeek {
   }[]
 }
 
+export interface ScheduledBlock {
+  id: string
+  item_id: string
+  date: string
+  start: string | null
+  end: string | null
+  minutes: number
+  course: string
+  course_id?: number
+  kind: "guidata" | "ripasso" | "teoria" | "esercizi" | "simulazione"
+  title: string
+  link: string
+  done: boolean
+}
+
+export interface ScheduledExam {
+  course_id: number
+  course: string
+  date: string
+  kind: "obiettivo" | "appello"
+}
+
+export interface ScheduledPlan {
+  generated_at: string | null
+  today: string
+  stale: boolean
+  blocks: ScheduledBlock[]
+  capacity: Record<string, { cap: number; used: number; free_slots: number }>
+  unscheduled: { item_id: string; course: string; minutes: number; due: string | null; reason: string; title?: string }[]
+  exams: ScheduledExam[]
+  local_exams: Appello[]
+  changes?: { block_id: string; title: string; course: string; minutes: number; to_day: string | null }[]
+}
+
 export interface FocusStart {
   course_id: number
   task?: string | null
   kind: "focus" | "pausa"
   planned_seconds: number
+  block_id?: string | null
 }
 
 export interface FocusSession extends FocusStart {
@@ -254,6 +289,10 @@ export const studyApi = {
   review: (course_id?: number, limit = 50) => request<ReviewToday>(`/review/today${query({ course_id, limit })}`),
   week: (start?: string, missed_day?: string) => request<PlanWeek>(`/plan/week${query({ start, missed_day })}`),
   recompute: (missed_day: string, start: string) => request<PlanWeek>("/plan/recompute", "POST", { missed_day, start }),
+  scheduled: (start?: string, missed_day?: string) => request<ScheduledPlan>(`/plan/scheduled${query({ start, missed_day })}`),
+  markDone: (id: string, minutes?: number) => request<void>("/plan/done", "POST", { id, minutes }),
+  undoDone: (id: string) => request<void>(`/plan/done/${encodeURIComponent(id)}`, "DELETE"),
+  skipDay: (date: string) => request<void>("/plan/skip", "POST", { date }),
   availability: () => request<Availability>("/settings/availability"),
   saveAvailability: (body: Availability) => request<Availability>("/settings/availability", "PUT", body),
   createExam: (body: ExamInput) => request<{ id: number }>("/exams", "POST", body),

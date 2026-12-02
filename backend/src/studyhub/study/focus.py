@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlite3 import Row
 
 from ..db import session
+from . import plan_progress
 
 
 class FocusAlreadyRunning(ValueError):
@@ -33,7 +34,20 @@ def _snapshot(row: Row, now: datetime) -> dict:
     return result
 
 
-def start(course_id: int, task: str | None, planned_seconds: int, kind: str) -> dict:
+def _close(db, row: Row, now: datetime) -> tuple[Row, str | None]:
+    end, seconds = _finish(row, now)
+    closed = db.execute(
+        "UPDATE focus_sessions SET stopped_at=?, actual_seconds=? WHERE id=? RETURNING *",
+        (end, seconds, row["id"]),
+    ).fetchone()
+    item_id = row["block_id"]
+    if item_id and row["kind"] == "focus" and plan_progress.record_done(db, item_id, (seconds + 30) // 60):
+        return closed, item_id
+    return closed, None
+
+
+def start(course_id: int, task: str | None, planned_seconds: int, kind: str, block_id: str | None = None) -> dict:
+    completed = None
     with session() as db:
         db.execute("BEGIN IMMEDIATE")
         now = _now()
@@ -43,19 +57,21 @@ def start(course_id: int, task: str | None, planned_seconds: int, kind: str) -> 
         if active is not None:
             if active["ends_at"] > now.isoformat():
                 raise FocusAlreadyRunning("C'è già una sessione in corso")
-            end, seconds = _finish(active, now)
-            db.execute("UPDATE focus_sessions SET stopped_at=?, actual_seconds=? WHERE id=?",
-                       (end, seconds, active["id"]))
+            _, completed = _close(db, active, now)
         ends_at = now + timedelta(seconds=planned_seconds)
         row = db.execute(
-            """INSERT INTO focus_sessions (course_id, task, started_at, planned_seconds, ends_at, kind)
-               VALUES (?, ?, ?, ?, ?, ?) RETURNING *""",
-            (course_id, task, now.isoformat(), planned_seconds, ends_at.isoformat(), kind),
+            """INSERT INTO focus_sessions (course_id, task, started_at, planned_seconds, ends_at, kind, block_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+            (course_id, task, now.isoformat(), planned_seconds, ends_at.isoformat(), kind,
+             block_id if kind == "focus" else None),
         ).fetchone()
-        return _snapshot(row, now)
+    if completed:
+        plan_progress.notify_done(completed)
+    return _snapshot(row, now)
 
 
 def stop(session_id: int) -> dict:
+    completed = None
     with session() as db:
         db.execute("BEGIN IMMEDIATE")
         now = _now()
@@ -63,12 +79,20 @@ def stop(session_id: int) -> dict:
         if row is None:
             raise LookupError("Sessione focus non trovata")
         if row["stopped_at"] is None:
-            end, seconds = _finish(row, now)
-            row = db.execute(
-                "UPDATE focus_sessions SET stopped_at=?, actual_seconds=? WHERE id=? RETURNING *",
-                (end, seconds, session_id),
-            ).fetchone()
-        return _snapshot(row, now)
+            row, completed = _close(db, row, now)
+    if completed:
+        plan_progress.notify_done(completed)
+    return _snapshot(row, now)
+
+
+def expire() -> None:
+    with session() as db:
+        row = db.execute(
+            "SELECT id FROM focus_sessions WHERE stopped_at IS NULL AND block_id IS NOT NULL AND ends_at<=?",
+            (_now().isoformat(),),
+        ).fetchone()
+    if row:
+        stop(row["id"])
 
 
 def _day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -94,6 +118,7 @@ def _sessions(db, course_id: int | None, bounds: tuple[datetime, datetime] | Non
 
 
 def listing(course_id: int | None, day: date | None, limit: int, offset: int) -> list[dict]:
+    expire()
     now = _now()
     with session() as db:
         rows = _sessions(db, course_id, _day_bounds(day) if day else None)

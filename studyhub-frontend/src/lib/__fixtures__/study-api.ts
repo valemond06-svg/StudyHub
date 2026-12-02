@@ -1,4 +1,4 @@
-import type { InteractiveLesson, PlanBlock } from "@/lib/api-study"
+import type { InteractiveLesson, PlanBlock, ScheduledBlock, ScheduledPlan } from "@/lib/api-study"
 
 export const day = "2026-11-25"
 export const course = { id: 7, fullname: "Algebra lineare", active: 1, passed: 0, priority: 0 }
@@ -26,6 +26,17 @@ export const recomputed = {
     ? { ...entry, available_minutes: 0, planned_minutes: 0, blocks: [] }
     : index === 1 ? { ...entry, planned_minutes: 25, blocks: [{ ...block, day: entry.day }] } : entry),
   changes: [{ block_id: block.id, kind: block.kind, exam_id: 3, course_id: 7, topic_id: 17, from_day: day, to_day: "2026-11-26", minutes: 25, reason: "missed_day" }],
+}
+export const scheduledBlock: ScheduledBlock = {
+  id: `esercizi:7:17@${day}`, item_id: "esercizi:7:17", date: day,
+  start: "15:40", end: "16:05", minutes: 25, course: course.fullname, course_id: 7,
+  kind: "esercizi", title: "Esercizi · Cambio di base", link: "/studio/7?duration=25&topic=17", done: false,
+}
+export const scheduled: ScheduledPlan = {
+  today: day, generated_at: `${day}T08:00:00`, stale: false, blocks: [scheduledBlock],
+  exams: [{ course_id: 7, course: course.fullname, date: exam.date, kind: "appello" }],
+  local_exams: [exam], unscheduled: [],
+  capacity: Object.fromEntries(week.days.map((d) => [d.day, { cap: d.available_minutes, used: d.planned_minutes, free_slots: 0 }])),
 }
 export const note = {
   id: 4, course_id: 7, lecture_id: 9, doc_id: null, page: null, topic_id: null, timestamp_s: 92.5,

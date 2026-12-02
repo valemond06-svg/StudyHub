@@ -4,11 +4,11 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from .. import system_status
-from ..study import flashcards, focus, notes, planner
+from ..study import demand, flashcards, focus, notes, plan_progress, planner, scheduled
 from .auth import get_current_token
 from .csrf import csrf_protect
 
@@ -31,6 +31,7 @@ Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_
 Tags = Annotated[list[Tag], Field(max_length=50)]
 Origin = Literal["ai", "manuale", "errore"]
 FocusKind = Literal["focus", "pausa"]
+BlockId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class StrictBody(BaseModel):
@@ -81,6 +82,7 @@ class FocusStart(StrictBody):
     task: str | None = Field(default=None, max_length=500)
     planned_seconds: int = Field(gt=0, le=86_400)
     kind: FocusKind = "focus"
+    block_id: BlockId | None = None
 
 
 class Availability(StrictBody):
@@ -91,6 +93,15 @@ class Availability(StrictBody):
 class Recompute(StrictBody):
     missed_day: date
     start: date | None = None
+
+
+class PlanDone(StrictBody):
+    id: BlockId
+    minutes: int | None = Field(default=None, ge=0, le=1440)
+
+
+class SkipDay(StrictBody):
+    date: date
 
 
 def _call(operation, *args):
@@ -172,7 +183,7 @@ def delete_card(card_id: int):
 
 @router.post("/focus/start", status_code=201, dependencies=CSRF)
 def start_focus(body: FocusStart):
-    return _call(focus.start, body.course_id, body.task, body.planned_seconds, body.kind)
+    return _call(focus.start, body.course_id, body.task, body.planned_seconds, body.kind, body.block_id)
 
 
 @router.post("/focus/{session_id}/stop", dependencies=CSRF)
@@ -203,6 +214,35 @@ def set_availability(body: Availability):
 @router.get("/plan/week")
 def plan_week(start: date | None = None, missed_day: date | None = None):
     return _call(planner.week_plan, start, missed_day)
+
+
+@router.get("/plan/demand")
+def plan_demand(days: Annotated[int, Query(ge=1, le=366)] = 70):
+    return demand.demand(date.today(), days)
+
+
+@router.get("/plan/scheduled")
+def plan_scheduled(response: Response, start: date | None = None, missed_day: date | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    return _call(scheduled.scheduled, start, missed_day)
+
+
+@router.post("/plan/done", status_code=204, dependencies=CSRF)
+def plan_done(body: PlanDone):
+    plan_progress.mark_done(body.id, body.minutes)
+    return Response(status_code=204)
+
+
+@router.delete("/plan/done/{id}", status_code=204, dependencies=CSRF)
+def plan_undo_done(id: Annotated[BlockId, Path()]):
+    plan_progress.undo_done(id)
+    return Response(status_code=204)
+
+
+@router.post("/plan/skip", status_code=204, dependencies=CSRF)
+def plan_skip(body: SkipDay):
+    plan_progress.skip_day(body.date)
+    return Response(status_code=204)
 
 
 @router.post("/plan/recompute", dependencies=CSRF)

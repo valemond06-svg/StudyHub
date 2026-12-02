@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import type { BlockKind, PlanBlock, Source } from "@/lib/api-study"
+import { useQuery } from "@tanstack/react-query"
+import { studyApi, type BlockKind, type PlanBlock, type ScheduledPlan, type Source } from "@/lib/api-study"
 import { documentHref } from "@/lib/documents"
 
 export const blockLabels: Record<BlockKind, string> = {
@@ -66,11 +67,49 @@ export function shiftStudyDate(day: string, offset: number) {
   return date.toISOString().slice(0, 10)
 }
 
+export const scheduledPlanKey = ["study-scheduled"] as const
+
+export function useScheduledPlan(start?: string) {
+  const missedDay = useStudyPlan((state) => state.missedDay)
+  return useQuery({
+    queryKey: [...scheduledPlanKey, start, missedDay],
+    queryFn: () => studyApi.scheduled(start, missedDay),
+    refetchInterval: 60_000,
+  })
+}
+
+export function scheduledDay(plan: ScheduledPlan, day: string) {
+  const blocks = plan.blocks.filter((block) => block.date === day)
+    .sort((a, b) => (a.start ?? "").localeCompare(b.start ?? ""))
+  return { day, blocks, capacity: plan.capacity[day] }
+}
+
+export function scheduledExams(plan: ScheduledPlan) {
+  const key = (exam: { course_id: number; date: string }) => `${exam.course_id}:${exam.date}`
+  const localKeys = new Set(plan.local_exams.map(key))
+  const local = plan.local_exams.map((exam) => ({
+    course: exam.course, date: exam.date, course_id: exam.course_id, local: exam,
+    provisional: exam.note?.trim().toLowerCase() === "obiettivo provvisorio",
+  }))
+  const remote = plan.exams.filter((exam) => !localKeys.has(key(exam))).map((exam) => ({
+    course: exam.course, date: exam.date, course_id: exam.course_id, local: undefined,
+    provisional: exam.kind === "obiettivo",
+  }))
+  return [...local, ...remote].sort((a, b) => a.date.localeCompare(b.date))
+}
+
 export const useStudyPlan = create<{ missedDay?: string; setMissedDay: (day: string) => void }>()(
   persist((set) => ({ setMissedDay: (missedDay) => set({ missedDay }) }), { name: "studyhub-plan" }),
 )
 
+interface FocusDraft {
+  courseId: number
+  task?: string
+  minutes?: number
+  blockId?: string
+}
+
 export const useFocusDraft = create<{
-  draft: { courseId: number; task?: string; minutes?: number } | null
-  openFocus: (draft: { courseId: number; task?: string; minutes?: number }) => void
+  draft: FocusDraft | null
+  openFocus: (draft: FocusDraft) => void
 }>((set) => ({ draft: null, openFocus: (draft) => set({ draft }) }))

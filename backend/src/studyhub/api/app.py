@@ -28,7 +28,7 @@ from ..paths import uni_path
 from .auth import get_current_token
 from .csrf import CSRFMiddleware, csrf_protect
 from .log_redaction import install_log_redaction
-from .study_routes import router as study_router
+from .study_routes import BlockId, router as study_router
 
 _SETUP_RATE_LIMIT_SECONDS = 60
 _setup_rate_limit: dict[tuple[str, str], float] = {}
@@ -60,12 +60,14 @@ SESSION_CLEANUP_INTERVAL = 60  # secondi
 
 
 async def _cleanup_study_sessions() -> None:
+    from ..study.focus import expire
     from ..study.session import abandon_expired
 
-    try:
-        await asyncio.to_thread(abandon_expired)
-    except Exception:
-        logging.getLogger(__name__).exception("Chiusura delle sessioni scadute non riuscita")
+    for operation in (abandon_expired, expire):
+        try:
+            await asyncio.to_thread(operation)
+        except Exception:
+            logging.getLogger(__name__).exception("Chiusura delle sessioni scadute non riuscita")
 
 
 async def _expire_study_sessions() -> None:
@@ -957,13 +959,14 @@ class NewSession(BaseModel):
 
     minutes: int = 45
     focus_topic: int | None = None
+    block_id: BlockId | None = None
 
 
 @app.post("/api/study/{course_id}/sessions")
 def study_session_start(course_id: int, body: NewSession, _csrf: None = Depends(csrf_protect), token: str = Depends(get_current_token)):
     from ..study import session as ss
     try:
-        return ss.start(course_id, body.minutes, body.focus_topic)
+        return ss.start(course_id, body.minutes, body.focus_topic, body.block_id)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

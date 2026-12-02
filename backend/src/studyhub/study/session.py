@@ -155,17 +155,18 @@ def build_queue(course_id: int, minutes: int, focus_topic: int | None = None) ->
     return queue, snapshot
 
 
-def start(course_id: int, minutes: int = 45, focus_topic: int | None = None) -> dict:
+def start(course_id: int, minutes: int = 45, focus_topic: int | None = None, block_id: str | None = None) -> dict:
     minutes = max(10, min(minutes, 120))
     queue, snapshot = build_queue(course_id, minutes, focus_topic)
     if not queue:
         raise ValueError("Nessuna domanda pronta: analizza prima il materiale del corso.")
     ready = overview(course_id)["ready_exam"]
     with session() as db:
-        sid = db.execute("""INSERT INTO study_sessions (course_id, started_at, minutes, focus_topic, queue, ready_before)
-                            VALUES (?,?,?,?,?,?)""",
+        sid = db.execute("""INSERT INTO study_sessions
+                            (course_id, started_at, minutes, focus_topic, queue, ready_before, block_id)
+                            VALUES (?,?,?,?,?,?,?)""",
                          (course_id, _now(), minutes, focus_topic,
-                          json.dumps({"entries": queue, "snapshot": snapshot}), ready)).lastrowid
+                          json.dumps({"entries": queue, "snapshot": snapshot}), ready, block_id)).lastrowid
     from .lesson import request  # le lezioni degli argomenti nuovi di questa sessione, se non sono già pronte
     request([e["topic"] for e in queue if e["t"] == "scheda"])
     return get(sid)
@@ -506,6 +507,9 @@ def answer_photo(sid: int, idx: int, payload: dict) -> dict:
 
 
 def finish(sid: int) -> dict:
+    from . import plan_progress
+
+    completed = False
     with session() as db:
         db.execute("BEGIN IMMEDIATE")
         s, q = _load(db, sid)
@@ -517,10 +521,14 @@ def finish(sid: int) -> dict:
             ready_after = ov["ready_exam"]
             db.execute("UPDATE study_sessions SET ended_at=?, status='completata', ready_after=? WHERE id=?",
                        (_now(), ready_after, sid))
+            if s["block_id"]:
+                completed = plan_progress.record_done(db, s["block_id"])
         wrong = [dict(r) for r in db.execute(
             """SELECT i.id, MIN(a.id) AS attempt_id, i.prompt_md, i.lecture_id, i.t_start, i.doc_id, i.page, t.name AS topic
                FROM study_attempts a JOIN study_items i ON i.id=a.item_id JOIN study_topics t ON t.id=i.topic_id
                WHERE a.session_id=? AND a.score < 0.5 GROUP BY i.id""", (sid,))]
+    if completed:
+        plan_progress.notify_done(s["block_id"])
     before = q.get("snapshot", {})
     ups = [{"name": t["name"], "from": before.get(str(t["id"]), 0), "to": t["m"], "level_name": t["level_name"]}
            for t in ov["topics"] if t["m"] - before.get(str(t["id"]), 0) >= 0.05]

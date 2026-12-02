@@ -1,25 +1,44 @@
 import { Link } from "react-router-dom"
-import { ChevronRight, Timer } from "lucide-react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { Timer } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MathInline } from "@/components/ui/math-markdown"
-import { blockHref, blockLabels, useFocusDraft } from "@/lib/study-navigation"
-import type { PlanBlock } from "@/lib/api-study"
+import { StudyError } from "@/components/study/StudyFields"
+import { scheduledPlanKey, useFocusDraft } from "@/lib/study-navigation"
+import { studyApi, type ScheduledBlock } from "@/lib/api-study"
 
-export function PlanBlockRow({ block }: { block: PlanBlock }) {
+export function PlanBlockRow({ block }: { block: ScheduledBlock }) {
+  const client = useQueryClient()
   const openFocus = useFocusDraft((state) => state.openFocus)
-  const label = blockLabels[block.kind]
+  const done = useMutation({
+    mutationFn: () => block.done ? studyApi.undoDone(block.item_id) : studyApi.markDone(block.item_id, block.minutes),
+    onSuccess: () => client.invalidateQueries({ queryKey: scheduledPlanKey }),
+  })
+  const url = /^\/(?![/\\])/.test(block.link) ? new URL(block.link, window.location.origin) : null
+  if (url?.pathname.startsWith("/studio/")) url.searchParams.set("block_id", block.item_id)
+  const courseId = block.course_id
   return (
-    <li className="flex min-w-0 items-center gap-2 border-b border-neutral-200 last:border-0 dark:border-neutral-800">
-      <Link to={blockHref(block)} className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800">
-        <span className="min-w-0 break-words">
-          <span className="block text-sm font-medium">{label}{block.topic && <> · <MathInline content={block.topic} /></>}</span>
-          <span className="block text-xs text-neutral-500 dark:text-neutral-400">{block.course}</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1 text-xs text-neutral-500">{block.minutes} min<ChevronRight className="size-4" /></span>
-      </Link>
-      <Button variant="ghost" size="icon" aria-label={`Avvia focus per ${block.topic ?? label}`} onClick={() => openFocus({ courseId: block.course_id, task: block.topic ? `${label} · ${block.topic}` : label, minutes: block.minutes })}>
-        <Timer className="size-4" />
-      </Button>
+    <li className="space-y-2 border-b border-neutral-200 p-2 last:border-0 dark:border-neutral-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 break-words">
+          <p className="text-sm font-medium"><MathInline content={block.title} /></p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            {block.start && block.end && <span className="tabular-nums">{block.start.slice(0, 5)}–{block.end.slice(0, 5)} · </span>}
+            {block.course} · {block.minutes} min{block.done && " · Fatto"}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {!block.done && url && <Button asChild size="sm" variant="outline"><Link
+            to={url.pathname + url.search + url.hash} aria-label={`Inizia ${block.title}`}>Inizia</Link></Button>}
+          {!block.done && courseId && <Button variant="ghost" size="icon" aria-label={`Avvia focus per ${block.title}`} onClick={() => openFocus({
+            courseId, task: block.title, minutes: block.minutes, blockId: block.item_id,
+          })}><Timer className="size-4" /></Button>}
+          <Button size="sm" variant="ghost" disabled={done.isPending} onClick={() => done.mutate()}>
+            {block.done ? "Annulla" : "Fatto"}
+          </Button>
+        </div>
+      </div>
+      <StudyError error={done.error} />
     </li>
   )
 }

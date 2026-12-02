@@ -27,6 +27,7 @@ from ..paths import uni_path
 
 MODEL = "sonnet"
 PROFILE_VERSION = "profile-v1"
+PROVISIONAL_NOTE = "obiettivo provvisorio"
 MAX_EXAM_IMAGES = 8
 MAX_EXAM_DOCS = 3
 SYLLABUS_SECTION = re.compile(r"registro|programma|diario|argomenti|syllabus", re.I)
@@ -68,6 +69,10 @@ def delete_exam(exam_id: int) -> None:
 def upcoming_exams() -> list[dict]:
     with session() as db:
         return calendar(db, date.today())
+
+
+def plan_exam_kind(note: str | None) -> str:
+    return "obiettivo" if (note or "").strip().casefold() == PROVISIONAL_NOTE else "appello"
 
 
 def calendar(db, start: date) -> list[dict]:

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { studyApi } from "@/lib/api-study"
+import { scheduledPlanKey } from "@/lib/study-navigation"
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Clapperboard, Headphones, Lightbulb, Loader2,
   NotebookPen, Pause, Play, RotateCcw, Sparkles, Target, Volume2, X,
@@ -243,6 +245,10 @@ export function Guidata() {
     mutationFn: () => api.prepareGuidedLesson(lectureId),
     onSuccess: (d) => qc.setQueryData(["guided", lectureId], d),
   })
+  const complete = useMutation({
+    mutationFn: (minutes?: number) => studyApi.markDone(`guidata:${lectureId}`, minutes),
+    onSuccess: () => qc.invalidateQueries({ queryKey: scheduledPlanKey }),
+  })
   const media = useMemo(() => (lecture.data ? toLectureMedia(lecture.data, lectureId) : null), [lecture.data, lectureId])
   const [mi, setMi] = useState(-1)  // -1 = introduzione, n = fine
   const [fase, setFase] = useState<Fase>("prof")
@@ -285,13 +291,16 @@ export function Guidata() {
 
   const N = lesson.momenti.length
   const m = mi >= 0 && mi < N ? lesson.momenti[mi] : null
-  const minuti = Math.round(lesson.momenti.reduce((s, x) => s + (x.fine_s - x.inizio_s) / 60 + x.quaderno.minuti + 4, 0))
+  const minuti = data?.estimated_minutes
   const go = (i: number) => { voce.stop(); setMi(i); setFase("prof"); window.scrollTo({ top: 0 }) }
   const faseIdx = FASI.findIndex((f) => f.id === fase)
   const nextFase = () => {
     voce.stop()
     if (faseIdx < FASI.length - 1) setFase(FASI[faseIdx + 1].id)
-    else go(mi + 1)
+    else {
+      if (mi + 1 === N && !complete.isSuccess && !complete.isPending) complete.mutate(minuti)
+      go(mi + 1)
+    }
   }
 
   return (
@@ -315,7 +324,7 @@ export function Guidata() {
             <div className="flex flex-wrap gap-2">
               <VoiceButton url={mediaUrl(lectureId, audio["intro.mp3"])} voce={voce} label="Ascolta l'introduzione" />
             </div>
-            <p className="text-sm text-muted-foreground">{N} momenti chiave · circa {minuti} minuti invece di {Math.round((lecture.data?.duration ?? 0) / 60) || "—"} di registrazione</p>
+            <p className="text-sm text-muted-foreground">{N} momenti chiave{minuti !== undefined && <> · circa {minuti} minuti invece di {Math.round((lecture.data?.duration ?? 0) / 60) || "—"} di registrazione</>}</p>
             {lesson.prima_di_iniziare.length > 0 && (
               <div>
                 <p className="mb-2 text-sm font-medium">Prima di iniziare, rinfresca:</p>
@@ -391,7 +400,11 @@ export function Guidata() {
             </CardContent></Card>
           )}
           <Ascolto lectureId={lectureId} audio={audio} lesson={lesson} />
-          <div className="flex gap-2">
+          {complete.error && <p role="alert" className="text-sm text-red-400">{describeError(complete.error)}</p>}
+          <div className="flex flex-wrap gap-2">
+            {!complete.isSuccess && <Button disabled={complete.isPending} onClick={() => complete.mutate(minuti)}>
+              {complete.isPending ? "Salvataggio…" : "Segna come fatta"}
+            </Button>}
             <Button variant="outline" onClick={() => go(0)}><RotateCcw className="mr-1 h-4 w-4" /> Rifai dall'inizio</Button>
             {courseId && <Link to={`/corsi/${courseId}?tab=lezioni`}><Button>Torna al corso</Button></Link>}
           </div>

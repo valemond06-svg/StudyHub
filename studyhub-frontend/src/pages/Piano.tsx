@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { api } from "@/lib/api"
 import { studyApi, type Appello, type Availability, type ExamInput } from "@/lib/api-study"
-import { blockLabels, formatStudyDate, shiftStudyDate, useStudyPlan } from "@/lib/study-navigation"
+import { formatStudyDate, scheduledDay, scheduledExams, scheduledPlanKey, shiftStudyDate, useScheduledPlan, useStudyPlan } from "@/lib/study-navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card"
@@ -22,7 +22,7 @@ function AvailabilityForm({ initial }: { initial: Availability }) {
     mutationFn: studyApi.saveAvailability,
     onSuccess: (saved) => {
       client.setQueryData(["study-availability"], saved)
-      return client.invalidateQueries({ queryKey: ["study-week"] })
+      return client.invalidateQueries({ queryKey: scheduledPlanKey })
     },
   })
   return (
@@ -103,18 +103,20 @@ export function Piano() {
   const [editing, setEditing] = useState<Appello | "new" | null>(null)
   const [deleting, setDeleting] = useState<number | null>(null)
   const courses = useQuery({ queryKey: ["courses"], queryFn: api.getCourses })
-  const todayPlan = useQuery({ queryKey: ["study-week", undefined, missedDay], queryFn: () => studyApi.week(undefined, missedDay) })
-  const week = useQuery({ queryKey: ["study-week", start, missedDay], queryFn: () => studyApi.week(start, missedDay) })
+  const week = useScheduledPlan(start)
   const availability = useQuery({ queryKey: ["study-availability"], queryFn: studyApi.availability })
-  const today = todayPlan.data?.start
   const data = week.data
+  const today = data?.today
+  const weekStart = start ?? today
+  const days = data && weekStart ? Array.from({ length: 7 }, (_, i) => scheduledDay(data, shiftStudyDate(weekStart, i))) : []
+  const exams = data ? scheduledExams(data) : []
   useEffect(() => {
     if (hash === "#appelli" && today) document.getElementById("appelli")?.scrollIntoView?.({ block: "start" })
   }, [hash, today])
 
   function refreshExams() {
     return Promise.all([
-      client.invalidateQueries({ queryKey: ["study-week"] }),
+      client.invalidateQueries({ queryKey: scheduledPlanKey }),
       client.invalidateQueries({ queryKey: ["plan"] }),
       client.invalidateQueries({ queryKey: ["study"] }),
       client.invalidateQueries({ queryKey: ["studyCourses"] }),
@@ -124,10 +126,9 @@ export function Piano() {
     mutationFn: studyApi.deleteExam,
     onSuccess: async () => { await refreshExams(); setDeleting(null) },
   })
-  const recompute = useMutation({
-    mutationFn: (day: string) => studyApi.recompute(day, day),
-    onSuccess: (result, day) => {
-      client.setQueryData(["study-week", undefined, day], result)
+  const skip = useMutation({
+    mutationFn: studyApi.skipDay,
+    onSuccess: (_, day) => {
       setMissedDay(day)
       setStart(undefined)
     },
@@ -140,40 +141,42 @@ export function Piano() {
         <CardHeader className="gap-3">
           <CardTitle>Settimana di studio</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="icon" aria-label="Settimana precedente" disabled={!data || recompute.isPending} onClick={() => data && setStart(shiftStudyDate(data.start, -7))}><ChevronLeft className="size-4" /></Button>
-            <Button variant="outline" size="icon" aria-label="Settimana successiva" disabled={!data || recompute.isPending} onClick={() => data && setStart(shiftStudyDate(data.start, 7))}><ChevronRight className="size-4" /></Button>
+            <Button variant="outline" size="icon" aria-label="Settimana precedente" disabled={!data || skip.isPending} onClick={() => weekStart && setStart(shiftStudyDate(weekStart, -7))}><ChevronLeft className="size-4" /></Button>
+            <Button variant="outline" size="icon" aria-label="Settimana successiva" disabled={!data || skip.isPending} onClick={() => weekStart && setStart(shiftStudyDate(weekStart, 7))}><ChevronRight className="size-4" /></Button>
             {start && <Button variant="ghost" onClick={() => setStart(undefined)}>Torna a oggi</Button>}
-            <Button variant="outline" className="sm:ml-auto" disabled={!today || recompute.isPending || missedDay === today} onClick={() => today && recompute.mutate(today)}>Ho saltato oggi</Button>
+            <Button variant="outline" className="sm:ml-auto" disabled={!today || skip.isPending || missedDay === today} onClick={() => today && skip.mutate(today)}>Ho saltato oggi</Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <StudyError error={week.error || recompute.error} />
+          <StudyError error={week.error || skip.error} />
           {week.isPending && <p className={studyMuted}>Caricamento settimana…</p>}
-          {data?.changes.length ? (
+          {data?.stale && <p className={studyMuted}>Piano del Brain non aggiornato.</p>}
+          {data?.changes?.length ? (
             <div className="rounded-lg bg-neutral-100 p-3 text-sm dark:bg-neutral-800">
               <h3 className="font-medium">Attività spostate</h3>
               <ul className="mt-2 space-y-1">
-                {data.changes.map((change) => {
-                  const block = data.days.flatMap((day) => day.blocks).concat(data.unscheduled).find((item) => item.id === change.block_id)
-                  const course = block?.course ?? data.exams.find((exam) => exam.id === change.exam_id)?.course
-                  return <li key={change.block_id}>{blockLabels[change.kind]}{block?.topic && ` · ${block.topic}`}{course && ` · ${course}`} ({change.minutes} min) · {change.to_day ? `Nuova data: ${formatStudyDate(change.to_day)}` : "Nessuno spazio prima dell’appello"}</li>
-                })}
+                {data.changes.map((change) => <li key={change.block_id}>{change.title} · {change.course} ({change.minutes} min) · {change.to_day ? `Nuova data: ${formatStudyDate(change.to_day)}` : "Nessuno spazio prima dell’appello"}</li>)}
               </ul>
             </div>
-          ) : missedDay === today && today && <p role="status" className={studyMuted}>Nessuna attività da spostare.</p>}
-          {data?.days.map((day) => (
+          ) : missedDay === today && today && <p role="status" className={studyMuted}>Giornata segnalata al Brain.</p>}
+          {days.map((day) => (
             <section key={day.day} className="rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="font-medium capitalize">{formatStudyDate(day.day)}{day.day === today && " · Oggi"}</h3>
-                <p className={studyMuted}>{day.planned_minutes} / {day.available_minutes} min</p>
+                {day.capacity && <p className={studyMuted}>{day.capacity.used} / {day.capacity.cap} min</p>}
               </div>
               {day.blocks.length ? <ul className="mt-2">{day.blocks.map((block) => <PlanBlockRow key={block.id} block={block} />)}</ul> : <p className={studyMuted}>Nessuna attività in programma.</p>}
             </section>
           ))}
           {data?.unscheduled.length ? (
             <details className="rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
-              <summary className="cursor-pointer text-sm font-medium">Senza spazio prima dell’appello ({data.unscheduled.length})</summary>
-              <ul className="mt-2">{data.unscheduled.map((block) => <PlanBlockRow key={block.id} block={block} />)}</ul>
+              <summary className="cursor-pointer text-sm font-medium">Non ci sta ({data.unscheduled.length})</summary>
+              <ul className="mt-2 space-y-2 text-sm">{data.unscheduled.map((item, index) => (
+                <li key={`${item.item_id}:${index}`}>
+                  <p className="font-medium">{item.course}{item.title && ` · ${item.title}`} · {item.minutes} min</p>
+                  <p className={studyMuted}>{item.reason}{item.due && ` · Entro ${formatStudyDate(item.due)}`}</p>
+                </li>
+              ))}</ul>
             </details>
           ) : null}
         </CardContent>
@@ -185,16 +188,16 @@ export function Piano() {
           <Button size="sm" disabled={!!editing} onClick={() => setEditing("new")}>Aggiungi appello</Button>
         </CardHeader>
         <CardContent className="space-y-3">
-          <StudyError error={todayPlan.error || courses.error || remove.error} />
+          <StudyError error={courses.error || remove.error} />
           {editing && <ExamForm key={editing === "new" ? "new" : editing.id} exam={editing === "new" ? undefined : editing} courses={courses.data ?? []} today={today} close={() => setEditing(null)} refresh={refreshExams} />}
-          {todayPlan.data?.exams.length === 0 && <p className={studyMuted}>Nessun appello in calendario.</p>}
-          {todayPlan.data?.exams.map((exam) => (
-            <div key={exam.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
+          {data && exams.length === 0 && <p className={studyMuted}>Nessun appello in calendario.</p>}
+          {exams.map(({ local: exam, course, course_id, date, provisional }) => (
+            <div key={exam?.id ?? `${course_id}:${date}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
               <div className="min-w-0 break-words">
-                <p className="font-medium">{exam.course}</p>
-                <p className={studyMuted}>{formatStudyDate(exam.date)} · {exam.kind}{exam.note && ` · ${exam.note}`}</p>
+                <p className="font-medium">{course}</p>
+                <p className={studyMuted}>{formatStudyDate(date)} · {provisional ? "Provvisorio" : "Appello ufficiale"}{exam && ` · ${exam.kind}`}{exam?.note && !provisional && ` · ${exam.note}`}</p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              {exam && <div className="flex flex-wrap gap-2">
                 {deleting === exam.id ? <>
                   <Button size="sm" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(exam.id)}>Conferma eliminazione</Button>
                   <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => { remove.reset(); setDeleting(null) }}>Annulla</Button>
@@ -202,7 +205,7 @@ export function Piano() {
                   <Button size="sm" variant="outline" disabled={!!editing || deleting !== null} onClick={() => setEditing(exam)}>Modifica</Button>
                   <Button size="sm" variant="ghost" disabled={!!editing || deleting !== null} onClick={() => setDeleting(exam.id)}>Elimina</Button>
                 </>}
-              </div>
+              </div>}
             </div>
           ))}
         </CardContent>

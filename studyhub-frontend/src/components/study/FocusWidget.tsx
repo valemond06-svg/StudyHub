@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Timer, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { studyApi, type FocusSession, type FocusStart } from "@/lib/api-study"
-import { useFocusDraft } from "@/lib/study-navigation"
+import { scheduledPlanKey, useFocusDraft } from "@/lib/study-navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { CoursePicker, Field, StudyError, studyMuted, studySelect } from "@/components/study/StudyFields"
@@ -33,6 +33,7 @@ export function FocusWidget() {
   const [task, setTask] = useState("")
   const [minutes, setMinutes] = useState("25")
   const [kind, setKind] = useState<FocusStart["kind"]>("focus")
+  const [blockId, setBlockId] = useState<string>()
   const [summaryCourse, setSummaryCourse] = useState<number>()
   const [day, setDay] = useState<string>()
   const [, setTick] = useState(0)
@@ -43,6 +44,8 @@ export function FocusWidget() {
   const active = session?.status === "running" ? session : null
   const remaining = active ? secondsLeft(active, focus.data!.receivedAt) : 0
   const expired = !!active && remaining === 0
+  const completedBlock = session?.status === "stopped" ? session.block_id : undefined
+  const stoppedAt = session?.stopped_at
 
   useEffect(() => useFocusDraft.subscribe(({ draft }, previous) => {
     if (draft && draft !== previous.draft) {
@@ -50,6 +53,7 @@ export function FocusWidget() {
       setTask(draft.task ?? "")
       setMinutes(String(draft.minutes ?? 25))
       setKind("focus")
+      setBlockId(draft.blockId)
       setSummaryCourse(draft.courseId)
       setOpen(true)
     }
@@ -68,6 +72,10 @@ export function FocusWidget() {
     }
   }, [client, expired])
 
+  useEffect(() => {
+    if (completedBlock) void client.invalidateQueries({ queryKey: scheduledPlanKey })
+  }, [client, completedBlock, stoppedAt])
+
   async function refresh(session?: FocusSession) {
     if (session) client.setQueryData(["study-focus"], { session, receivedAt: performance.now() })
     await Promise.all([
@@ -75,14 +83,21 @@ export function FocusWidget() {
       client.invalidateQueries({ queryKey: ["study-focus-summary"] }),
     ])
   }
-  const start = useMutation({ mutationFn: studyApi.startFocus, onSuccess: refresh, onError: () => refresh() })
+  const start = useMutation({
+    mutationFn: studyApi.startFocus,
+    onSuccess: (started) => { setBlockId(undefined); return refresh(started) },
+    onError: () => refresh(),
+  })
   const stop = useMutation({ mutationFn: studyApi.stopFocus, onSuccess: refresh, onError: () => refresh() })
   const busy = start.isPending || stop.isPending
   function submit(event: FormEvent) {
     event.preventDefault()
     if (courseId) {
       stop.reset()
-      start.mutate({ course_id: courseId, task: task.trim() || null, planned_seconds: Number(minutes) * 60, kind })
+      start.mutate({
+        course_id: courseId, task: task.trim() || null, planned_seconds: Number(minutes) * 60, kind,
+        block_id: kind === "focus" ? blockId : undefined,
+      })
     }
   }
   return (
@@ -110,7 +125,11 @@ export function FocusWidget() {
               </div>
             ) : (
               <form className="space-y-3" onSubmit={submit}>
-                <Field name="Corso del timer"><CoursePicker required courses={courses.data ?? []} value={courseId} onChange={(id) => { setCourseId(id); setSummaryCourse(id) }} /></Field>
+                <Field name="Corso del timer"><CoursePicker required courses={courses.data ?? []} value={courseId} onChange={(id) => {
+                  if (id !== courseId) setBlockId(undefined)
+                  setCourseId(id)
+                  setSummaryCourse(id)
+                }} /></Field>
                 <Field name="Compito"><Input value={task} maxLength={500} onChange={(e) => setTask(e.target.value)} /></Field>
                 <div className="grid grid-cols-2 gap-2">
                   <Field name="Minuti"><Input type="number" required min={1} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Field>

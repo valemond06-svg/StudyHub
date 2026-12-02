@@ -106,8 +106,16 @@ describe("Studio: avvio e ripresa", () => {
     fireEvent.click(screen.getByRole("button", { name: "25 min" }))
     await start()
     await screen.findByText("Prima domanda")
-    expect(api.createSession).toHaveBeenCalledExactlyOnceWith(7, 25, undefined)
+    expect(api.createSession).toHaveBeenCalledExactlyOnceWith(7, 25, undefined, undefined)
     expect(api.getOpenSession).toHaveBeenCalledWith(7)
+  })
+
+  it("passa alla sessione l'identificativo del blocco aperto dal piano", async () => {
+    vi.mocked(api.createSession).mockResolvedValue(session([q(1, "Domanda dal piano")]))
+    renderStudio("?duration=25&topic=4&block_id=esercizi%3A7%3A4")
+    await start()
+    await screen.findByText("Domanda dal piano")
+    expect(api.createSession).toHaveBeenCalledExactlyOnceWith(7, 25, 4, "esercizi:7:4")
   })
 
   it("una sessione aperta sul server (anche da un altro browser) si propone: riprendila", async () => {
@@ -314,13 +322,16 @@ describe("Studio: risposte", () => {
   })
 
   it("nessun avanzamento a tempo: dopo due ore la domanda è ancora lì", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let now = Date.now()
+    vi.spyOn(Date, "now").mockImplementation(() => now)
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
     try {
       vi.mocked(api.createSession).mockResolvedValue(session([q(1, "Resto qui"), q(2, "Non devo comparire")]))
       renderStudio("?duration=25")
       await start()
       await screen.findByText("Resto qui")
-      await act(async () => { vi.advanceTimersByTime(2 * 3600_000) })
+      now += 2 * 3600_000
+      await act(async () => { vi.advanceTimersByTime(1000) })
       expect(screen.getByText("Resto qui")).toBeDefined()
       expect(screen.queryByText("Non devo comparire")).toBeNull()
       expect(api.answerSession).not.toHaveBeenCalled()

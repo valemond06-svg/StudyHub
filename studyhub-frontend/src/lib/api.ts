@@ -261,6 +261,7 @@ export interface GuidedResponse {
   lesson: GuidedLesson | null
   audio: Record<string, string>
   model?: string
+  estimated_minutes?: number
 }
 
 function enhanceCourse(course: any): Course {
@@ -351,8 +352,8 @@ export const api = {
     request<{ topics: number[] }>(`/api/study/${courseId}/lessons/prefetch${q({ n })}`, { method: "POST" }),
 
   // Sessions (contratto: backend/src/studyhub/study/session.py)
-  createSession: (course_id: number, minutes: number = 45, focus_topic?: number) =>
-    request<any>(`/api/study/${course_id}/sessions`, { method: "POST", body: JSON.stringify({ minutes, focus_topic }) }).then(normalizeSession),
+  createSession: (course_id: number, minutes: number = 45, focus_topic?: number, block_id?: string) =>
+    request<any>(`/api/study/${course_id}/sessions`, { method: "POST", body: JSON.stringify({ minutes, focus_topic, block_id }) }).then(normalizeSession),
   getSession: (id: number) => request<any>(`/api/study/sessions/${id}`).then(normalizeSession),
   /** Sessione aperta più recente del corso (la ripresa sta sul server, non nel browser). null se non ce n'è (204). */
   getOpenSession: (courseId: number) =>
