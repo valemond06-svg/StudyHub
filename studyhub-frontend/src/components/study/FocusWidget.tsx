@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import * as Popover from "@radix-ui/react-popover"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Timer, X } from "lucide-react"
 import { api } from "@/lib/api"
-import { studyApi, type FocusSession, type FocusStart } from "@/lib/api-study"
+import { studyApi, workloadKey, type FocusSession, type FocusStart } from "@/lib/api-study"
 import { scheduledPlanKey, useFocusDraft } from "@/lib/study-navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -45,7 +45,9 @@ export function FocusWidget() {
   const remaining = active ? secondsLeft(active, focus.data!.receivedAt) : 0
   const expired = !!active && remaining === 0
   const completedBlock = session?.status === "stopped" ? session.block_id : undefined
+  const stoppedFocus = session?.status === "stopped" && session.kind === "focus" ? session.id : undefined
   const stoppedAt = session?.stopped_at
+  const manualStop = useRef<number | undefined>(undefined)
 
   useEffect(() => useFocusDraft.subscribe(({ draft }, previous) => {
     if (draft && draft !== previous.draft) {
@@ -76,6 +78,12 @@ export function FocusWidget() {
     if (completedBlock) void client.invalidateQueries({ queryKey: scheduledPlanKey })
   }, [client, completedBlock, stoppedAt])
 
+  useEffect(() => {
+    if (stoppedFocus !== undefined && stoppedFocus !== manualStop.current) {
+      void client.invalidateQueries({ queryKey: workloadKey })
+    }
+  }, [client, stoppedFocus, stoppedAt])
+
   async function refresh(session?: FocusSession) {
     if (session) client.setQueryData(["study-focus"], { session, receivedAt: performance.now() })
     await Promise.all([
@@ -88,7 +96,17 @@ export function FocusWidget() {
     onSuccess: (started) => { setBlockId(undefined); return refresh(started) },
     onError: () => refresh(),
   })
-  const stop = useMutation({ mutationFn: studyApi.stopFocus, onSuccess: refresh, onError: () => refresh() })
+  const stop = useMutation({
+    mutationFn: studyApi.stopFocus,
+    onSuccess: (stopped) => {
+      manualStop.current = stopped.id
+      return Promise.all([
+        refresh(stopped),
+        stopped.kind === "focus" ? client.invalidateQueries({ queryKey: workloadKey }) : undefined,
+      ])
+    },
+    onError: () => refresh(),
+  })
   const busy = start.isPending || stop.isPending
   function submit(event: FormEvent) {
     event.preventDefault()

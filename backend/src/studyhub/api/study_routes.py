@@ -5,10 +5,10 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .. import system_status
-from ..study import demand, flashcards, focus, notes, plan_progress, planner, scheduled
+from ..study import demand, flashcards, focus, notes, plan_progress, planner, scheduled, workload
 from .auth import get_current_token
 from .csrf import csrf_protect
 
@@ -102,6 +102,17 @@ class PlanDone(StrictBody):
 
 class SkipDay(StrictBody):
     date: date
+
+
+class WorkloadEdit(StrictBody):
+    cfu: int | None = Field(default=None, ge=1, le=30, strict=True)
+    prep_percent: int | None = Field(default=None, ge=0, le=100, strict=True)
+
+    @model_validator(mode="after")
+    def requires_change(self):
+        if not self.model_fields_set or any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValueError("Indica almeno un valore per CFU o preparazione")
+        return self
 
 
 def _call(operation, *args):
@@ -219,6 +230,17 @@ def plan_week(start: date | None = None, missed_day: date | None = None):
 @router.get("/plan/demand")
 def plan_demand(days: Annotated[int, Query(ge=1, le=366)] = 70):
     return demand.demand(date.today(), days)
+
+
+@router.get("/plan/workload")
+def plan_workload():
+    return workload.summary(date.today())
+
+
+@router.put("/courses/{course_id}/workload", status_code=204, dependencies=CSRF)
+def edit_workload(course_id: Annotated[int, Path(gt=0)], body: WorkloadEdit):
+    _call(workload.save, course_id, body.cfu, body.prep_percent)
+    return Response(status_code=204)
 
 
 @router.get("/plan/scheduled")

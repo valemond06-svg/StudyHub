@@ -78,6 +78,32 @@ export interface Availability {
   days_off: string[]
 }
 
+export interface CourseWorkload {
+  course_id: number
+  nome: string
+  esame: string | null
+  cfu: number
+  cfu_confermati: boolean
+  prep: number
+  prep_dichiarata: boolean
+  budget_h: number
+  crediti_h: number
+  restante_h: number
+  ripartizione: { guidate: number; teoria: number; esercizi: number; simulazioni: number }
+}
+
+export interface Workload {
+  courses: CourseWorkload[]
+  total_h: number
+}
+
+export interface WorkloadEdit {
+  cfu?: number
+  prep_percent?: number
+}
+
+export const workloadKey = ["study-workload"] as const
+
 export type BlockKind = "theory" | "exercises" | "simulation" | "fsrs"
 
 export interface PlanBlock {
@@ -288,6 +314,8 @@ export const studyApi = {
   deleteCard: (id: number) => request<void>(`/flashcards/${id}`, "DELETE"),
   review: (course_id?: number, limit = 50) => request<ReviewToday>(`/review/today${query({ course_id, limit })}`),
   week: (start?: string, missed_day?: string) => request<PlanWeek>(`/plan/week${query({ start, missed_day })}`),
+  workload: () => request<Workload>("/plan/workload"),
+  saveWorkload: (courseId: number, body: WorkloadEdit) => request<void>(`/courses/${courseId}/workload`, "PUT", body),
   recompute: (missed_day: string, start: string) => request<PlanWeek>("/plan/recompute", "POST", { missed_day, start }),
   scheduled: (start?: string, missed_day?: string) => request<ScheduledPlan>(`/plan/scheduled${query({ start, missed_day })}`),
   markDone: (id: string, minutes?: number) => request<void>("/plan/done", "POST", { id, minutes }),

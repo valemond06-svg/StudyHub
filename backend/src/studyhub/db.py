@@ -564,6 +564,15 @@ MIGRATIONS = [
           SELECT 1 FROM exams e WHERE e.course_id=c.id AND e.date >= date('now', 'localtime')
       );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS course_workload (
+        course_id INTEGER PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+        cfu INTEGER NOT NULL CHECK (cfu BETWEEN 1 AND 30),
+        cfu_confirmed INTEGER NOT NULL CHECK (cfu_confirmed IN (0, 1)),
+        prep_percent INTEGER CHECK (prep_percent BETWEEN 0 AND 100),
+        prep_updated_at TEXT
+    );
+    """,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.

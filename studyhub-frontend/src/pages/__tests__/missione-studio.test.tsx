@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setCsrfToken } from "@/lib/api"
+import { workloadKey, type CourseWorkload, type FocusSession } from "@/lib/api-study"
 import { useFocusDraft, useStudyPlan } from "@/lib/study-navigation"
 import { OggiStudy } from "@/components/home/OggiStudy"
 import { FocusWidget } from "@/components/study/FocusWidget"
@@ -17,10 +18,17 @@ import * as f from "@/lib/__fixtures__/study-api"
 
 type Handler = (route: string, body: unknown) => Response | undefined
 const calls: { route: string; body: unknown }[] = []
+const algebraWorkload: CourseWorkload = {
+  course_id: 7, nome: "Algebra", esame: "2027-01-18", cfu: 6, cfu_confermati: false,
+  prep: 35, prep_dichiarata: false, budget_h: 114, crediti_h: 0, restante_h: 74.1,
+  ripartizione: { guidate: 20, teoria: 8.44, esercizi: 42.66, simulazioni: 3 },
+}
+const workloadPut = "PUT /api/courses/7/workload"
 const defaults: Record<string, unknown> = {
   "GET /api/courses": [f.course],
   "GET /api/courses/7/lectures": [f.lecture],
   "GET /api/plan/scheduled": f.scheduled,
+  "GET /api/plan/workload": { courses: [], total_h: 0 },
   "GET /api/settings/availability": f.availability,
 }
 
@@ -47,12 +55,91 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   setCsrfToken(null)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe("Oggi e piano", () => {
+  it("mostra il carico per esame e salva CFU e preparazione al rilascio del cursore", async () => {
+    let course = algebraWorkload
+    const url = workloadPut
+    backend((route, body) => {
+      if (route === "GET /api/plan/workload") return Response.json({ courses: [course], total_h: course.restante_h })
+      if (route === url) {
+        const values = body as { cfu?: number; prep_percent?: number }
+        if (values.cfu !== undefined) course = { ...course, cfu: values.cfu, cfu_confermati: true, restante_h: 98.8 }
+        if (values.prep_percent !== undefined) course = { ...course, prep: values.prep_percent, prep_dichiarata: true, restante_h: 76 }
+        return new Response(null, { status: 204 })
+      }
+    })
+    mount(<Piano />, "/piano")
+    const slider = await screen.findByRole("slider", { name: "Già preparato · Algebra" })
+    expect(screen.getByText("Carico per esame")).toBeDefined()
+    expect(screen.getByText("CFU stimati")).toBeDefined()
+    expect(screen.getByText("74,1 h restanti in totale")).toBeDefined()
+    expect(await screen.findByText(/h disponibili nel piano/)).toBeDefined()
+    expect(slider.getAttribute("step")).toBe("5")
+
+    const cfu = screen.getByRole("spinbutton", { name: "CFU di Algebra" })
+    fireEvent.change(cfu, { target: { value: "8" } })
+    fireEvent.blur(cfu)
+    expect(await screen.findByText("98,8 h restanti in totale")).toBeDefined()
+    expect(screen.queryByText("CFU stimati")).toBeNull()
+    fireEvent.pointerDown(slider)
+    fireEvent.change(slider, { target: { value: "45" } })
+    fireEvent.change(slider, { target: { value: "50" } })
+    expect(calls.filter(({ route }) => route === url)).toEqual([{ route: url, body: { cfu: 8 } }])
+    fireEvent.pointerUp(document.body)
+    expect(await screen.findByText("76 h restanti in totale")).toBeDefined()
+    expect(calls.filter(({ route }) => route === url)).toEqual([
+      { route: url, body: { cfu: 8 } }, { route: url, body: { prep_percent: 50 } },
+    ])
+  })
+
+  it("salva un solo valore dopo le frecce e mantiene il focus durante la richiesta", async () => {
+    let course = algebraWorkload
+    backend((route) => {
+      if (route === "GET /api/plan/workload") return Response.json({ courses: [course], total_h: course.restante_h })
+      if (route === workloadPut) {
+        course = { ...course, prep: 45, prep_dichiarata: true }
+        return new Response(null, { status: 204 })
+      }
+    })
+    mount(<Piano />, "/piano")
+    const slider = await screen.findByRole<HTMLInputElement>("slider")
+    slider.focus()
+    vi.useFakeTimers()
+    for (const value of ["40", "45"]) {
+      fireEvent.keyDown(slider, { key: "ArrowRight" })
+      fireEvent.change(slider, { target: { value } })
+      fireEvent.keyUp(slider, { key: "ArrowRight" })
+      await act(() => vi.advanceTimersByTimeAsync(150))
+      expect(calls.filter(({ route }) => route === workloadPut)).toEqual([])
+    }
+    await act(() => vi.advanceTimersByTimeAsync(150))
+    expect(calls.filter(({ route }) => route === workloadPut)).toEqual([{ route: workloadPut, body: { prep_percent: 45 } }])
+    expect(document.activeElement).toBe(slider)
+    expect(slider.disabled).toBe(false)
+  })
+
+  it("ripristina il valore salvato quando la modifica del cursore fallisce", async () => {
+    backend((route) => {
+      if (route === "GET /api/plan/workload") return Response.json({ courses: [algebraWorkload], total_h: 74.1 })
+      if (route === workloadPut) return Response.json({ detail: "Salvataggio fallito" }, { status: 500 })
+    })
+    mount(<Piano />, "/piano")
+    const slider = await screen.findByRole<HTMLInputElement>("slider")
+    fireEvent.pointerDown(slider)
+    fireEvent.change(slider, { target: { value: "50" } })
+    fireEvent.pointerUp(document.body)
+    expect(await screen.findByText(/Salvataggio fallito/)).toBeDefined()
+    expect(slider.value).toBe("35")
+    fireEvent.blur(slider)
+    expect(calls.filter(({ route }) => route === workloadPut)).toEqual([{ route: workloadPut, body: { prep_percent: 50 } }])
+  })
+
   it("mostra minuti, arretrato, conto alla rovescia e collegamenti ai blocchi", async () => {
     backend((route) => {
       if (route === "GET /api/review/today?limit=1") return Response.json(f.review)
@@ -236,6 +323,23 @@ describe("Quaderno e flashcard", () => {
 })
 
 describe("Focus", () => {
+  it.each([undefined, "esercizi:7:17"])("invalida il carico dopo uno stop focus rilevato (%s)", async (block_id) => {
+    const active: FocusSession = { ...f.focus, block_id }
+    backend((route) => {
+      if (route === "GET /api/focus?limit=1") return Response.json({ sessions: [active] })
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(workloadKey, { courses: [], total_h: 0 })
+    render(<QueryClientProvider client={client}><FocusWidget /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Apri Pomodoro" }).textContent).toBe(" 23:00"))
+
+    act(() => client.setQueryData(["study-focus"], {
+      session: { ...active, status: "stopped", stopped_at: "2026-11-25T13:02:00Z" }, receivedAt: performance.now(),
+    }))
+
+    await waitFor(() => expect(client.getQueryState(workloadKey)?.isInvalidated).toBe(true))
+  })
+
   it("ripristina dal server il tempo residuo e carica il riepilogo per giorno e corso", async () => {
     backend((route) => {
       if (route === "GET /api/focus?limit=1") return Response.json({ sessions: [f.focus] })
@@ -253,21 +357,27 @@ describe("Focus", () => {
   })
 
   it("avvia un timer da un compito del piano e consente di terminarlo", async () => {
-    let session: object | null = null
-    backend((route) => {
+    let session: FocusSession | null = null
+    const block_id = "esercizi:7:17"
+    backend((route, body) => {
       if (route === "GET /api/focus?limit=1") return Response.json({ sessions: session ? [session] : [] })
       if (route.startsWith("GET /api/focus/summary")) return Response.json(f.summary)
+      if (route === "GET /api/plan/workload") {
+        const remaining = session?.status === "stopped" ? 74.07 : 74.1
+        return Response.json({ courses: [{ ...algebraWorkload, restante_h: remaining }], total_h: remaining })
+      }
       if (route === "POST /api/focus/start") {
-        session = { ...f.focus, actual_seconds: 0 }
+        session = { ...f.focus, block_id: (body as { block_id: string }).block_id, actual_seconds: 0 }
         return Response.json(session, { status: 201 })
       }
-      if (route === "POST /api/focus/6/stop") {
-        session = { ...f.focus, status: "stopped", stopped_at: f.focus.ends_at }
+      if (route === "POST /api/focus/6/stop" && session) {
+        session = { ...session, status: "stopped", stopped_at: "2026-11-25T13:02:00Z", actual_seconds: 120 }
         return Response.json(session)
       }
     })
-    mount(<FocusWidget />)
-    act(() => useFocusDraft.getState().openFocus({ courseId: 7, task: f.focus.task, minutes: 25 }))
+    mount(<><Piano /><FocusWidget /></>, "/piano")
+    expect(await screen.findByText("74,1 h restanti in totale")).toBeDefined()
+    act(() => useFocusDraft.getState().openFocus({ courseId: 7, task: f.focus.task, minutes: 25, blockId: block_id }))
     expect((await screen.findByLabelText("Compito") as HTMLInputElement).value).toBe(f.focus.task)
     await waitFor(() => expect((screen.getByRole("button", { name: "Avvia timer" }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole("button", { name: "Avvia timer" }))
@@ -275,7 +385,8 @@ describe("Focus", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Termina sessione" }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole("button", { name: "Termina sessione" }))
     await waitFor(() => expect(screen.queryByRole("timer")).toBeNull())
-    expect(calls).toContainEqual({ route: "POST /api/focus/start", body: { course_id: 7, task: f.focus.task, kind: "focus", planned_seconds: 1500 } })
+    expect(await screen.findByText("74,07 h restanti in totale")).toBeDefined()
+    expect(calls).toContainEqual({ route: "POST /api/focus/start", body: { course_id: 7, task: f.focus.task, kind: "focus", planned_seconds: 1500, block_id } })
     expect(calls).toContainEqual({ route: "POST /api/focus/6/stop", body: undefined })
   })
 })

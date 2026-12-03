@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useLocation } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { api } from "@/lib/api"
-import { studyApi, type Appello, type Availability, type ExamInput } from "@/lib/api-study"
+import { studyApi, workloadKey, type Appello, type Availability, type CourseWorkload, type ExamInput, type ScheduledPlan, type WorkloadEdit } from "@/lib/api-study"
 import { formatStudyDate, scheduledDay, scheduledExams, scheduledPlanKey, shiftStudyDate, useScheduledPlan, useStudyPlan } from "@/lib/study-navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,6 +13,131 @@ import { CoursePicker, Field, StudyError, studyMuted } from "@/components/study/
 import type { Course } from "@/types"
 
 const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+const hours = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 2 })
+const PREP_SAVE_DELAY = 300
+
+function WorkloadRow({ course }: { course: CourseWorkload }) {
+  const client = useQueryClient()
+  const [cfu, setCfu] = useState<string>()
+  const [prep, setPrep] = useState<WorkloadEdit>()
+  const pendingPrep = useRef<WorkloadEdit | undefined>(undefined)
+  const prepTimer = useRef<number | undefined>(undefined)
+  const pointer = useRef<number | null>(null)
+  const save = useMutation({
+    mutationFn: (body: WorkloadEdit) => studyApi.saveWorkload(course.course_id, body),
+    scope: { id: `workload-${course.course_id}` },
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: workloadKey }),
+        client.invalidateQueries({ queryKey: scheduledPlanKey }),
+      ])
+    },
+    onSettled: (_, error, body) => {
+      if (!error && body.cfu !== undefined) setCfu(undefined)
+      if (body.prep_percent !== undefined) setPrep((current) => current === body ? undefined : current)
+    },
+  })
+  const { isPending, mutate } = save
+
+  function saveCfu(confirm = false) {
+    const value = Number(cfu ?? course.cfu)
+    if (!Number.isInteger(value) || value < 1 || value > 30) return
+    if (value !== course.cfu || (confirm && !course.cfu_confermati)) save.mutate({ cfu: value })
+    else setCfu(undefined)
+  }
+
+  const savePrep = useCallback(() => {
+    window.clearTimeout(prepTimer.current)
+    const body = pendingPrep.current
+    if (!body) return
+    pendingPrep.current = undefined
+    if (!isPending && body.prep_percent === course.prep && course.prep_dichiarata) setPrep(undefined)
+    else mutate(body)
+  }, [course.prep, course.prep_dichiarata, isPending, mutate])
+
+  useEffect(() => {
+    function release(event: PointerEvent) {
+      if (pointer.current === null || event.pointerId !== pointer.current) return
+      pointer.current = null
+      savePrep()
+    }
+    window.addEventListener("pointerup", release)
+    window.addEventListener("pointercancel", release)
+    return () => {
+      window.removeEventListener("pointerup", release)
+      window.removeEventListener("pointercancel", release)
+    }
+  }, [savePrep])
+
+  useEffect(() => () => window.clearTimeout(prepTimer.current), [])
+
+  return (
+    <li className="grid items-center gap-3 border-b border-neutral-200 py-3 last:border-b-0 sm:grid-cols-[1fr_auto_1fr_auto] dark:border-neutral-800">
+      <div>
+        <p className="font-medium">{course.nome}</p>
+        <p className={studyMuted}>{course.esame ? formatStudyDate(course.esame) : "Appello da fissare"}</p>
+      </div>
+      <div className="flex items-end gap-2">
+        <Field name={course.cfu_confermati ? "CFU" : "CFU stimati"}>
+          <Input aria-label={`CFU di ${course.nome}`} className="w-24" type="number" min={1} max={30} step={1}
+            value={cfu ?? course.cfu} disabled={save.isPending} onChange={(event) => setCfu(event.target.value)}
+            onBlur={() => saveCfu()} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur() }} />
+        </Field>
+        {!course.cfu_confermati && <Button variant="outline" type="button" disabled={save.isPending}
+          aria-label={`Conferma CFU di ${course.nome}`} onClick={() => saveCfu(true)}>Conferma</Button>}
+      </div>
+      <Field name={`Già preparato · ${hours.format(prep?.prep_percent ?? course.prep)}%${course.prep_dichiarata ? "" : " (stimato)"}`}>
+        <input aria-label={`Già preparato · ${course.nome}`} className="w-full accent-current" type="range"
+          min={0} max={100} step={5} value={prep?.prep_percent ?? course.prep}
+          onChange={(event) => {
+            const body = { prep_percent: event.currentTarget.valueAsNumber }
+            pendingPrep.current = body
+            setPrep(body)
+          }}
+          onPointerDown={(event) => {
+            if (pointer.current !== null || event.button > 0) return
+            window.clearTimeout(prepTimer.current)
+            pointer.current = event.pointerId
+          }}
+          onKeyDown={() => window.clearTimeout(prepTimer.current)}
+          onKeyUp={() => {
+            if (!pendingPrep.current || pointer.current !== null) return
+            window.clearTimeout(prepTimer.current)
+            prepTimer.current = window.setTimeout(savePrep, PREP_SAVE_DELAY)
+          }}
+          onBlur={() => { if (pointer.current === null) savePrep() }} />
+      </Field>
+      <p className="font-medium tabular-nums">{hours.format(course.restante_h)} h restanti</p>
+      <StudyError error={save.error} />
+    </li>
+  )
+}
+
+function WorkloadCard({ plan }: { plan?: ScheduledPlan }) {
+  const workload = useQuery({ queryKey: workloadKey, queryFn: studyApi.workload, refetchOnMount: "always" })
+  const data = workload.data
+  const lastExam = data?.courses.flatMap((course) => course.esame ? [course.esame] : []).sort().at(-1)
+  const capacityDays = plan ? Object.keys(plan.capacity)
+    .filter((day) => day >= plan.today && (!lastExam || day < lastExam)).sort() : []
+  const capacity = capacityDays.reduce((minutes, day) => minutes + (plan?.capacity[day]?.cap ?? 0), 0)
+  const lastDay = capacityDays.at(-1)
+  return (
+    <Card>
+      <CardHeader><CardTitle>Carico per esame</CardTitle></CardHeader>
+      <CardContent>
+        <StudyError error={workload.error} />
+        {workload.isPending && <p className={studyMuted}>Caricamento carico…</p>}
+        {data && (data.courses.length ? <>
+          <ul>{data.courses.map((course) => <WorkloadRow key={course.course_id} course={course} />)}</ul>
+          <p className="mt-4 text-sm">
+            <strong>{hours.format(data.total_h)} h restanti in totale</strong>
+            {lastDay && ` · ${hours.format(capacity / 60)} h disponibili nel piano fino al ${formatStudyDate(lastDay)}`}
+          </p>
+        </> : <p className={studyMuted}>Nessun corso attivo.</p>)}
+      </CardContent>
+    </Card>
+  )
+}
 
 function AvailabilityForm({ initial }: { initial: Availability }) {
   const client = useQueryClient()
@@ -117,6 +242,7 @@ export function Piano() {
   function refreshExams() {
     return Promise.all([
       client.invalidateQueries({ queryKey: scheduledPlanKey }),
+      client.invalidateQueries({ queryKey: workloadKey }),
       client.invalidateQueries({ queryKey: ["plan"] }),
       client.invalidateQueries({ queryKey: ["study"] }),
       client.invalidateQueries({ queryKey: ["studyCourses"] }),
@@ -137,6 +263,7 @@ export function Piano() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <h1 className="text-3xl font-semibold tracking-tight">Piano</h1>
+      <WorkloadCard plan={data} />
       <Card>
         <CardHeader className="gap-3">
           <CardTitle>Settimana di studio</CardTitle>

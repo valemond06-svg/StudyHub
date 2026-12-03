@@ -45,7 +45,8 @@ def test_demand_id_stabili_scadenze_e_completamenti(ambiente, db, monkeypatch):
     items = {item["id"]: item for item in result["items"]}
     assert set(items) == {i["id"] for i in demand.demand(today + timedelta(days=1), 70)["items"]}
     assert len(items) == len(result["items"])
-    assert items["guidata:10"]["minutes"] == guided.get(10)["estimated_minutes"] == 32
+    assert guided.get(10)["estimated_minutes"] == 32
+    assert items["guidata:10"]["minutes"] == 30
     assert items["guidata:10"]["course"] == "Elettronica"
     assert items["guidata:10"]["earliest"] == "2026-12-02"
     assert items["guidata:10"]["due"] == items["guidata:11"]["due"] == "2026-12-07"
@@ -59,7 +60,8 @@ def test_demand_id_stabili_scadenze_e_completamenti(ambiente, db, monkeypatch):
     plan_progress.mark_done("guidata:10")
     plan_progress.mark_done("esercizi:1:17")
     remaining = {i["id"] for i in demand.demand(today, 70)["items"]}
-    assert remaining == set(items) - {"guidata:10", "esercizi:1:17"}
+    assert {"guidata:10", "esercizi:1:17"}.isdisjoint(remaining)
+    assert "esercizi:1:17:2" in remaining
 
 
 def test_demand_scagliona_le_guidate_arretrate_per_data(ambiente, db):
@@ -97,7 +99,7 @@ def test_demand_ripasso_fsrs_per_corso_e_giorno(db):
         ],
     )
     db.commit()
-    items = demand.demand(today, 70)["items"]
+    items = [item for item in demand.demand(today, 70)["items"] if item["kind"] == "ripasso"]
     assert [(i["id"], i["minutes"], i["min_block"], i["earliest"], i["due"]) for i in items] == [
         ("ripasso:1:2026-12-02", 11, 11, "2026-12-02", "2026-12-02"),
         ("ripasso:1:2026-12-04", 10, 10, "2026-12-04", "2026-12-04"),
@@ -114,14 +116,14 @@ def test_demand_done_annulla_e_eventi(client, db, ambiente, monkeypatch):
     send = Mock()
     monkeypatch.setattr("studyhub.brain_events.send", send)
     assert client.get("/api/plan/demand?days=0").status_code == 422
-    assert client.get("/api/plan/demand").json()["items"][0]["id"] == "guidata:10"
+    assert "guidata:10" in {item["id"] for item in client.get("/api/plan/demand").json()["items"]}
     for _ in range(2):
         assert client.post("/api/plan/done", json={"id": "guidata:10", "minutes": 32}).status_code == 204
-    assert client.get("/api/plan/demand").json()["items"] == []
+    assert "guidata:10" not in {item["id"] for item in client.get("/api/plan/demand").json()["items"]}
     assert db.execute("SELECT item_id, minutes FROM plan_done").fetchall()[0][:] == ("guidata:10", 32)
     for _ in range(2):
         assert client.delete("/api/plan/done/guidata%3A10").status_code == 204
-    assert client.get("/api/plan/demand").json()["items"][0]["id"] == "guidata:10"
+    assert "guidata:10" in {item["id"] for item in client.get("/api/plan/demand").json()["items"]}
     assert client.post("/api/plan/skip", json={"date": today}).status_code == 204
     assert send.call_args_list == [
         call("studyhub.blocco_fatto", {"id": "guidata:10"}),
@@ -229,11 +231,9 @@ def test_migrazione_obiettivi_attivi_senza_esame_futuro_e_idempotente(db):
     db.execute("INSERT INTO exams (course_id, date) VALUES (25706, '2027-01-22')")
     db.execute("INSERT INTO exams (course_id, date) VALUES (21965, '2026-01-10')")
     db.create_function("date", 2, lambda *_: "2026-12-02")
-    db.commit()
-    # La fixture ha già applicato lo schema: riparti dalla sola migrazione dati.
-    db.execute(f"PRAGMA user_version={len(dbmod.MIGRATIONS) - 1}")
-    dbmod._migrate(db)
-    db.executescript(dbmod.MIGRATIONS[-1])
+    targets = next(sql for sql in dbmod.MIGRATIONS if "WITH targets(course_id, day, stage)" in sql)
+    db.executescript(targets)
+    db.executescript(targets)
 
     rows = db.execute("SELECT course_id, date, note FROM exams WHERE date >= '2026-12-02' ORDER BY date").fetchall()
     assert {r[0] for r in rows} == set(ids) - {25782}

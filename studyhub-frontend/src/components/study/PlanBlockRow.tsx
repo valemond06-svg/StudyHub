@@ -5,14 +5,17 @@ import { Button } from "@/components/ui/button"
 import { MathInline } from "@/components/ui/math-markdown"
 import { StudyError } from "@/components/study/StudyFields"
 import { scheduledPlanKey, useFocusDraft } from "@/lib/study-navigation"
-import { studyApi, type ScheduledBlock } from "@/lib/api-study"
+import { studyApi, workloadKey, type ScheduledBlock } from "@/lib/api-study"
 
 export function PlanBlockRow({ block }: { block: ScheduledBlock }) {
   const client = useQueryClient()
   const openFocus = useFocusDraft((state) => state.openFocus)
   const done = useMutation({
     mutationFn: () => block.done ? studyApi.undoDone(block.item_id) : studyApi.markDone(block.item_id, block.minutes),
-    onSuccess: () => client.invalidateQueries({ queryKey: scheduledPlanKey }),
+    onSuccess: () => Promise.all([
+      client.invalidateQueries({ queryKey: scheduledPlanKey }),
+      client.invalidateQueries({ queryKey: workloadKey }),
+    ]),
   })
   const url = /^\/(?![/\\])/.test(block.link) ? new URL(block.link, window.location.origin) : null
   if (url?.pathname.startsWith("/studio/")) url.searchParams.set("block_id", block.item_id)
