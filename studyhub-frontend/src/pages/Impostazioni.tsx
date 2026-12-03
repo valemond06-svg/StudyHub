@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
-import { Brain, HardDrive, Cloud, Key, Palette, Monitor, Sun, Moon, MoonStar, Database, FlaskConical, BookOpen, CheckCircle2, XCircle, Loader2, RefreshCw, Ban, Download } from "lucide-react"
+import { Brain, HardDrive, Cloud, Key, Palette, Monitor, Sun, Moon, MoonStar, Database, FlaskConical, BookOpen, CheckCircle2, XCircle, Loader2, RefreshCw, Ban, Download, Smartphone } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -16,6 +16,7 @@ import { useUIStore } from "@/store/ui"
 import type { AIPanelData, AIStatusResponse, Course, SetupStatus, StorageStatus } from "@/types"
 import { cn } from "@/lib/utils"
 import { SystemStatusPanel } from "@/components/study/SystemStatusPanel"
+import { PhoneConnectDialog } from "@/components/layout/PhoneConnectDialog"
 
 type Theme = "system" | "light" | "dark" | "oled"
 
@@ -32,6 +33,7 @@ export function Impostazioni() {
   const { toast } = useToast()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [pdfCourse, setPdfCourse] = useState<string>("")
+  const [phoneOpen, setPhoneOpen] = useState(false)
 
   const { data: storage } = useQuery<StorageStatus>({ queryKey: ["storage"], queryFn: api.getStorage })
   const { data: aiStatus } = useQuery<AIStatusResponse>({ queryKey: ["aiStatus"], queryFn: api.getAIStatus })
@@ -87,6 +89,15 @@ export function Impostazioni() {
         <TabsContent value="stato" className="space-y-6">
           <SystemStatusPanel />
           <AIAlerts problems={problems} />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Smartphone className="h-5 w-5" />Telefono e QR Code</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Button type="button" variant="outline" onClick={() => setPhoneOpen(true)}>Genera QR di collegamento</Button>
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>
@@ -239,6 +250,7 @@ export function Impostazioni() {
           </Card>
         </TabsContent>
       </Tabs>
+      <PhoneConnectDialog open={phoneOpen} onClose={() => setPhoneOpen(false)} />
     </div>
   )
 }

@@ -811,6 +811,7 @@ function SimulationAttempt({ id }: { id?: string }) {
                 {/* Integrazione PhotoUpload per calcoli su quaderno */}
                 <div className="p-4 rounded-2xl bg-neutral-50/70 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 space-y-3">
                   <PhotoUpload
+                    key={`${simKey}:${draft?.submissionId}:${selectedQuestionIndex}`}
                     photos={activeAnswer.immagini || []}
                     onPhotosChange={(photos) =>
                       handlePhotosChange(selectedQuestionIndex, photos)

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import Path
 
 import typer
+from rich import box
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
@@ -310,6 +312,74 @@ def voce_tutte(
         raise typer.Exit(1)
 
 
+@app.command("voce-esporta")
+def voce_esporta(
+    quante: int = typer.Option(8, min=1),
+    dal_fondo: bool = typer.Option(False),
+    out: Path = typer.Option(..., "--out"),
+    by: str = typer.Option("colab"),
+):
+    """Esporta un batch Chatterbox e prenota le lezioni per il worker."""
+    from .media import voce_batch
+
+    rows = voce_batch.candidates(limit=quante, dal_fondo=dal_fondo)
+    try:
+        res = voce_batch.export_job([row["id"] for row in rows], out, by=by)
+    except (OSError, ValueError) as exc:
+        console.print(f"Esportazione non riuscita. {exc}", markup=False)
+        raise typer.Exit(1) from None
+    if not rows:
+        console.print("Nessuna lezione candidata per l'esportazione.")
+        return
+    console.print(f"Lezioni esportate: {res['lectures']} · clip: {res['items']} · lezioni saltate: {res['skipped_lectures']}")
+    if res["job_path"] is not None:
+        console.print(f"Job: {res['job_path']}\nCampione vocale: {res['voice_path']}", markup=False)
+
+
+@app.command("voce-importa")
+def voce_importa(out_dir: Path):
+    """Importa le clip Chatterbox, verificandole rispetto alle lezioni correnti."""
+    from .media import voce_batch
+
+    try:
+        res = voce_batch.import_results(out_dir)
+    except (OSError, ValueError) as exc:
+        console.print(f"Importazione non riuscita. {exc}", markup=False)
+        raise typer.Exit(1) from None
+    console.print(f"Clip importate: {res['imported']} · cambiate: {res['skipped_changed']} · "
+                  f"non valide: {res['invalid']} · mancanti: {res['missing']}")
+    console.print(f"Lezioni completate: {len(res['completed_lectures'])}")
+
+
+@app.command("voce-stato")
+def voce_stato():
+    """Mostra l'avanzamento delle voci Chatterbox per corso attivo."""
+    from .media import voce_batch
+
+    res = voce_batch.stato()
+    columns = {
+        "lezioni": "Lez.", "appunti": "App.", "guidata": "Guid.", "guidata_locale": "Locali",
+        "voce_chatterbox_completa": "Chatterbox", "voce_da_fare_edge": "Edge",
+        "voce_mancante_parziale": "Parziali", "clip_da_fare": "Clip da\nfare", "claimed": "Pren.",
+    }
+    table = Table("Corso", box=box.SIMPLE, padding=0)
+    for label in columns.values():
+        table.add_column(label, justify="right", no_wrap=True)
+    for course in res["courses"]:
+        table.add_row(Text(course["course"]), *(str(course[key]) for key in columns))
+    table.add_row("Totale", *(str(res["totals"][key]) for key in columns), style="bold")
+    console.print(table)
+
+
+@app.command("voce-libera")
+def voce_libera(ids: list[int] = typer.Argument(None), tutte: bool = typer.Option(False)):
+    """Libera le prenotazioni delle lezioni indicate o di tutte le lezioni."""
+    from .media import voce_batch
+
+    freed = voce_batch.release(ids, all_claims=tutte)
+    console.print(f"Lezioni liberate: {freed}")
+
+
 @app.command("ocr")
 def ocr_cmd(limit: int = typer.Option(None, help="Massimo di PDF da leggere in questo giro")):
     """Legge i PDF scansionati o senza testo nel rispetto della privacy e ne crea le unità di studio."""
@@ -439,15 +509,21 @@ def media_migrate(
 
 
 @app.command()
-def serve(port: int = typer.Option(8765, envvar="PORT"), open_browser: bool = typer.Option(True, "--open/--no-open")):
-    """Avvia il server locale e il player (solo su 127.0.0.1)."""
+def serve(
+    port: int = typer.Option(8765, envvar="PORT"),
+    open_browser: bool = typer.Option(True, "--open/--no-open"),
+    host: str = typer.Option("0.0.0.0", envvar="STUDYHUB_HOST", help="Indirizzo su cui ascoltare"),
+    local_only: bool = typer.Option(False, "--local-only", help="Ascolta solo su 127.0.0.1"),
+):
+    """Avvia il server e il player di StudyHub."""
     import threading
     import webbrowser
 
     import uvicorn
+    bind_host = "127.0.0.1" if local_only else host
     if open_browser:
         threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    uvicorn.run("studyhub.api.app:app", host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run("studyhub.api.app:app", host=bind_host, port=port, log_level="warning")
 
 
 @app.command()

@@ -1,7 +1,10 @@
-import React, { useState, useRef, useEffect, useCallback } from "react"
-import { Camera, Upload, X, ZoomIn, ChevronLeft, ChevronRight, Loader2, AlertCircle } from "lucide-react"
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react"
+import { Camera, Upload, X, ZoomIn, ChevronLeft, ChevronRight, Loader2, AlertCircle, Smartphone } from "lucide-react"
+import { PhoneCaptureModal } from "@/components/camera/PhoneCaptureModal"
+import { getPhotoUploadFiles, isPdf, readPdf } from "@/components/camera/photo-files"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { api, describeError } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 export interface PhotoUploadProps {
@@ -12,6 +15,9 @@ export interface PhotoUploadProps {
   className?: string
   disabled?: boolean
   onPhotoAdded?: (photo: string) => void
+  onBusyChange?: (busy: boolean) => void
+  phoneRequestKey?: number
+  initialFiles?: File[] | null
 }
 
 /**
@@ -99,13 +105,31 @@ export function PhotoUpload({
   className,
   disabled = false,
   onPhotoAdded,
+  onBusyChange,
+  phoneRequestKey = 0,
+  initialFiles,
 }: PhotoUploadProps) {
   const [isCompressing, setIsCompressing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [pdfWarnings, setPdfWarnings] = useState<string[]>([])
+  const [dragging, setDragging] = useState(false)
+  const [phoneSlots, setPhoneSlots] = useState(0)
   const [activeLightboxIndex, setActiveLightboxIndex] = useState<number | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
+  const photosRef = useRef(photos)
+  const importing = useRef(false)
+  const mounted = useRef(false)
+  const usedInitialFiles = useRef<File[] | null>(null)
+  const handledPhoneRequest = useRef(0)
+  if (disabled && phoneSlots > 0) setPhoneSlots(0)
+
+  useLayoutEffect(() => { photosRef.current = photos }, [photos])
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   // Gestione tasti per lightbox (ESC, Frecce)
   useEffect(() => {
@@ -125,41 +149,92 @@ export function PhotoUpload({
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [activeLightboxIndex, photos.length])
 
-  const handleFiles = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || fileList.length === 0) return
-      setErrorMessage(null)
+  const appendPhotos = useCallback((items: string[]) => {
+    const added = items.slice(0, Math.max(0, maxPhotos - photosRef.current.length))
+    if (!added.length) return
+    const updated = [...photosRef.current, ...added]
+    photosRef.current = updated
+    onPhotosChange(updated)
+    added.forEach((photo) => onPhotoAdded?.(photo))
+  }, [maxPhotos, onPhotoAdded, onPhotosChange])
 
-      const availableSlots = maxPhotos - photos.length
-      if (availableSlots <= 0) {
-        setErrorMessage(`Hai raggiunto il limite massimo di ${maxPhotos} foto per questo esercizio.`)
-        return
-      }
+  const handleFiles = useCallback(async (fileList: FileList | File[] | null) => {
+    if (!fileList?.length || importing.current || disabled || phoneSlots) return
+    setErrorMessage(null)
+    setPdfWarnings([])
+    importing.current = true
+    setIsCompressing(true)
+    onBusyChange?.(true)
+    const added: string[] = []
+    const warnings: string[] = []
+    let error: string | null = null
 
-      const filesToProcess = Array.from(fileList).slice(0, availableSlots)
-      setIsCompressing(true)
-
+    for (const file of Array.from(fileList)) {
+      const remainingSlots = maxPhotos - photosRef.current.length - added.length
+      if (remainingSlots <= 0 || !mounted.current) break
       try {
-        const compressedPromises = filesToProcess.map((f) => compressImage(f))
-        const compressedResults = await Promise.all(compressedPromises)
-        const updated = [...photos, ...compressedResults]
-        onPhotosChange(updated)
-        if (onPhotoAdded) {
-          compressedResults.forEach((p) => onPhotoAdded(p))
+        if (isPdf(file)) {
+          const dataUrl = await readPdf(file)
+          if (!mounted.current) break
+          const result = await api.renderPdfPages(dataUrl, Math.min(remainingSlots, 6))
+          if (!mounted.current) break
+          const pages = result.pages.slice(0, remainingSlots)
+          added.push(...pages)
+          if (result.truncated) {
+            const excluded = result.total_pages - pages.length
+            const notice = excluded === 1 ? "Esclusa 1 pagina in coda." : `Escluse ${excluded} pagine in coda.`
+            warnings.push(`${file.name} contiene ${result.total_pages} pagine. ${notice}`)
+          }
+        } else {
+          added.push(await compressImage(file))
         }
-      } catch (err: any) {
-        setErrorMessage(err.message || "Errore durante la compressione o il caricamento delle foto.")
-      } finally {
-        setIsCompressing(false)
-        if (fileInputRef.current) fileInputRef.current.value = ""
-        if (cameraInputRef.current) cameraInputRef.current.value = ""
+      } catch (err) {
+        error ??= describeError(err, "Impossibile caricare il file.")
       }
-    },
-    [maxPhotos, onPhotoAdded, onPhotosChange, photos]
-  )
+    }
+
+    importing.current = false
+    if (!mounted.current) return
+    onBusyChange?.(false)
+    setIsCompressing(false)
+    setErrorMessage(error)
+    setPdfWarnings(warnings)
+    if (fileInputRef.current) fileInputRef.current.value = ""
+    if (cameraInputRef.current) cameraInputRef.current.value = ""
+    appendPhotos(added)
+  }, [appendPhotos, disabled, maxPhotos, onBusyChange, phoneSlots])
+
+  const canAddMore = photos.length < maxPhotos && !disabled && !isCompressing && !phoneSlots
+
+  useEffect(() => {
+    if (!initialFiles?.length || !canAddMore || usedInitialFiles.current === initialFiles) return
+    usedInitialFiles.current = initialFiles
+    void handleFiles(initialFiles)
+  }, [canAddMore, handleFiles, initialFiles])
+
+  useEffect(() => {
+    if (!canAddMore && !phoneSlots) return
+    if (!phoneRequestKey || handledPhoneRequest.current === phoneRequestKey) return
+    handledPhoneRequest.current = phoneRequestKey
+    if (!phoneSlots && !importing.current) setPhoneSlots(Math.min(maxPhotos - photos.length, 8))
+  }, [canAddMore, maxPhotos, phoneRequestKey, phoneSlots, photos.length])
+
+  useEffect(() => {
+    if (!canAddMore) return
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || importing.current) return
+      const files = getPhotoUploadFiles(event.clipboardData?.files)
+      if (!files.length) return
+      event.preventDefault()
+      void handleFiles(files)
+    }
+    window.addEventListener("paste", onPaste)
+    return () => window.removeEventListener("paste", onPaste)
+  }, [canAddMore, handleFiles])
 
   const handleRemove = (indexToRemove: number) => {
     const updated = photos.filter((_, idx) => idx !== indexToRemove)
+    photosRef.current = updated
     onPhotosChange(updated)
     if (activeLightboxIndex !== null) {
       if (updated.length === 0) {
@@ -170,15 +245,31 @@ export function PhotoUpload({
     }
   }
 
-  const canAddMore = photos.length < maxPhotos && !disabled && !isCompressing
-
   return (
-    <div className={cn("space-y-3", className)}>
+    <div
+      className={cn("space-y-3 rounded-xl", canAddMore && dragging && "ring-2 ring-accent-500 bg-accent-500/10", className)}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.files.length && !event.dataTransfer.types?.includes("Files")) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = canAddMore ? "copy" : "none"
+        if (canAddMore) setDragging(true)
+      }}
+      onDragLeave={(event) => {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+        setDragging(false)
+      }}
+      onDrop={(event) => {
+        setDragging(false)
+        if (!event.dataTransfer.files.length) return
+        event.preventDefault()
+        if (canAddMore) void handleFiles(getPhotoUploadFiles(event.dataTransfer.files))
+      }}
+    >
       {/* Hidden inputs */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,application/pdf,.pdf"
         multiple
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
@@ -207,7 +298,7 @@ export function PhotoUpload({
           </div>
         )}
 
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
           {/* Badge compressione in corso */}
           {isCompressing && (
             <Badge
@@ -242,7 +333,17 @@ export function PhotoUpload({
                 className="h-8 rounded-xl text-xs gap-1.5 hover:border-accent-500 hover:text-accent-600"
               >
                 <Upload className="h-3.5 w-3.5" />
-                <span>Carica foto</span>
+                <span>Carica foto o PDF</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPhoneSlots(Math.min(maxPhotos - photos.length, 8))}
+                className="h-8 rounded-xl text-xs gap-1.5 hover:border-accent-500 hover:text-accent-600"
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                <span>Dal telefono</span>
               </Button>
             </>
           )}
@@ -251,9 +352,14 @@ export function PhotoUpload({
 
       {/* Error Message */}
       {errorMessage && (
-        <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-700 dark:text-rose-300">
+        <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-700 dark:text-rose-300">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
+        </div>
+      )}
+      {pdfWarnings.length > 0 && (
+        <div role="status" className="space-y-1 rounded-xl border border-warning-500/30 bg-warning-500/10 p-3 text-xs">
+          {pdfWarnings.map((warning, index) => <p key={index}>{warning}</p>)}
         </div>
       )}
 
@@ -382,6 +488,13 @@ export function PhotoUpload({
           </div>
         </div>
       )}
+      <PhoneCaptureModal
+        open={phoneSlots > 0 && !disabled}
+        onClose={() => setPhoneSlots(0)}
+        maxItems={phoneSlots}
+        label={label}
+        onReceivePhotos={appendPhotos}
+      />
     </div>
   )
 }

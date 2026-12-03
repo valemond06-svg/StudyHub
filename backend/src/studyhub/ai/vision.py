@@ -10,15 +10,22 @@ import base64
 import binascii
 import io
 
+import pymupdf
 from PIL import Image, ImageOps
+
+from ..ingest.extract import PDF_LOCK
 
 MAX_SIDE = 1600
 MAX_IMAGES = 6                    # in totale per chiamata
+MAX_PHOTOS_PER_ANSWER = 4
+MAX_GRADE_PHOTOS = 6
 MAX_DECODED_BYTES = 20 * 1024 * 1024
 JPEG_QUALITY = 85
 LLM_MAX_BYTES = 5 * 1024 * 1024
 LLM_MAX_SIDE = 2048
 LLM_RESIZE_SIDE = 1568
+PDF_DATA_PREFIX = "data:application/pdf"
+JPEG_DATA_HEADER = "data:image/jpeg;base64,"
 
 
 def _encode_image(im: Image.Image, max_side: int) -> dict:
@@ -82,10 +89,68 @@ def prepare_image(data_url: str, max_side: int = MAX_SIDE) -> dict | None:
         return None
 
 
+def check_data_url(url: object) -> None:
+    if not isinstance(url, str) or not url.startswith(("data:image/", PDF_DATA_PREFIX)):
+        raise ValueError("Allega un'immagine o un PDF in formato data URL base64.")
+    comma = url.find(",", 0, 100)
+    if comma < 0 or not url.endswith(";base64", 0, comma):
+        raise ValueError("Allega un'immagine o un PDF in formato data URL base64.")
+    encoded_size = len(url) - comma - 1
+    padding = 2 if url.endswith("==") else int(url.endswith("="))
+    if encoded_size * 3 // 4 - padding > MAX_DECODED_BYTES:
+        raise OverflowError(f"Immagine o PDF oltre il limite di {MAX_DECODED_BYTES // (1024 * 1024)} MB.")
+
+
+def render_pdf_data_url(data_url: str, max_pages: int = MAX_PHOTOS_PER_ANSWER, max_side: int = MAX_SIDE) -> dict:
+    if not isinstance(data_url, str) or not data_url.startswith(PDF_DATA_PREFIX):
+        raise ValueError("Allega un PDF in formato data URL base64.")
+    check_data_url(data_url)
+    try:
+        raw = base64.b64decode(data_url.partition(",")[2], validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("Dati base64 del PDF non validi.") from None
+    if len(raw) > MAX_DECODED_BYTES:
+        raise OverflowError(f"PDF oltre il limite di {MAX_DECODED_BYTES // (1024 * 1024)} MB.")
+    if not raw.startswith(b"%PDF-"):
+        raise ValueError("Il file non è un PDF valido.")
+
+    pages = []
+    try:
+        with PDF_LOCK, pymupdf.open(stream=raw, filetype="pdf") as doc:
+            total = len(doc)
+            if doc.is_encrypted or total < 1:
+                raise ValueError("Il PDF è protetto da password o non contiene pagine.")
+            for idx in range(min(total, max_pages)):
+                page = doc[idx]
+                rect = page.rect
+                long_side = max(rect.width, rect.height, 1.0)
+                scale = min(3.0, max(1.0, max_side / long_side))
+                # Limita il raster intermedio quando il PDF usa una pagina di dimensioni eccezionali.
+                scale = min(scale, 3 * max_side / long_side)
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                with Image.frombytes("RGB", (pix.width, pix.height), pix.samples) as im:
+                    pages.append(JPEG_DATA_HEADER + _encode_image(im, max_side)["data"])
+    except (RuntimeError, OSError):
+        raise ValueError("Impossibile leggere le pagine del PDF.") from None
+    return {"pages": pages, "total_pages": total, "truncated": total > max_pages}
+
+
 def prepare_images(data_urls: list, limit: int = MAX_IMAGES, max_side: int = MAX_SIDE) -> tuple[list[dict], int]:
     """(immagini pronte, quante scartate perché non valide o oltre il limite)."""
     ready, skipped = [], 0
     for url in data_urls:
+        if isinstance(url, str) and url.startswith(PDF_DATA_PREFIX):
+            remaining = max(0, limit - len(ready))
+            try:
+                pdf = render_pdf_data_url(url, max_pages=remaining, max_side=max_side)
+            except (ValueError, OverflowError):
+                skipped += 1
+                continue
+            pages = pdf["pages"]
+            ready.extend({"type": "image", "media_type": "image/jpeg", "data": page.removeprefix(JPEG_DATA_HEADER)}
+                         for page in pages)
+            skipped += pdf["total_pages"] - len(pages)
+            continue
         if len(ready) >= limit:
             skipped += 1
             continue
@@ -97,33 +162,26 @@ def prepare_images(data_urls: list, limit: int = MAX_IMAGES, max_side: int = MAX
     return ready, skipped
 
 
-MAX_PHOTOS_PER_ANSWER = 4
-MAX_GRADE_PHOTOS = 6   # in totale per correzione (ogni foto pesa sul contesto del modello)
-
-
-def photo_notice(requested: int, prepared: int, read: int) -> dict:
+def photo_notice(requested: int, prepared: int, read: int, *, unit: str = "foto") -> dict:
     """Dice allo studente cosa è successo alle sue foto: mai lasciargli credere che siano state lette."""
     avviso = None
     if requested and read == 0:
-        avviso = (f"⚠ Le {requested} foto dello svolgimento NON sono state lette: nessun modello con vista era "
+        avviso = (f"⚠ Le {requested} {unit} dello svolgimento NON sono state lette: nessun modello con vista era "
                   "disponibile (o le foto non erano valide). La correzione si basa solo sul testo scritto, "
                   "quindi i punti degli svolgimenti a mano non sono stati valutati.")
     elif requested and read < requested:
-        avviso = (f"⚠ Lette {read} foto su {requested}: le altre sono state scartate (non valide o oltre il limite "
-                  f"di {MAX_GRADE_PHOTOS} per correzione).")
+        avviso = (f"⚠ Lette {read} {unit} su {requested}. Escluse {requested - read} {unit} "
+                  f"(non valide o oltre il limite di {MAX_GRADE_PHOTOS} per correzione).")
     return {"allegate": requested, "lette": read, "avviso": avviso}
 
 
 def check_data_urls(urls: object) -> list[str]:
-    """Validazione dell'input HTTP: 1..MAX_PHOTOS_PER_ANSWER data URL immagine, ciascuno entro il limite di dimensione.
+    """Validazione HTTP di immagini e PDF, ciascuno entro il limite di dimensione.
     ValueError (-> 400) per tipo/numero sbagliati, OverflowError (-> 413) per file troppo grande."""
     if not isinstance(urls, list) or not urls:
-        raise ValueError("Allega almeno una foto.")
+        raise ValueError("Allega almeno un'immagine o un PDF.")
     if len(urls) > MAX_PHOTOS_PER_ANSWER:
-        raise ValueError(f"Al massimo {MAX_PHOTOS_PER_ANSWER} foto per risposta.")
+        raise ValueError(f"Al massimo {MAX_PHOTOS_PER_ANSWER} immagini o PDF per risposta.")
     for u in urls:
-        if not isinstance(u, str) or not u.startswith("data:image/") or ";base64," not in u[:100]:
-            raise ValueError("Il file non è un'immagine (serve una foto in formato immagine).")
-        if len(u) * 3 // 4 > MAX_DECODED_BYTES:
-            raise OverflowError(f"Foto troppo grande (massimo {MAX_DECODED_BYTES // (1024 * 1024)} MB).")
+        check_data_url(u)
     return urls

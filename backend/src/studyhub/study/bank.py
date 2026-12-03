@@ -29,7 +29,7 @@ from ..ai.llm import effective_workers, run_json
 from ..ai.prompt import Prompt, is_generated_material
 from ..config import settings
 from ..db import session
-from ..ingest.extract import extract
+from ..ingest.extract import PDF_LOCK, extract
 from ..paths import uni_path
 from . import riprese
 
@@ -148,7 +148,7 @@ def page_texts(path: Path, sha256: str | None = None) -> list[str]:
 
 def _page_texts(path: Path, sha256: str | None) -> tuple[list[str], frozenset[int]]:
     if path.suffix.lower() == ".pdf":
-        with pymupdf.open(path) as doc:
+        with PDF_LOCK, pymupdf.open(path) as doc:
             texts = [p.get_text("text").strip() for p in doc]
         return _with_ocr(texts, sha256)
     return [p.text for p in extract(path).pages], frozenset()

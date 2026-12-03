@@ -11,6 +11,7 @@ vi.mock("@/lib/api", async (orig) => {
     ...real,
     api: {
       getSimulation: vi.fn(),
+      renderPdfPages: vi.fn(),
       submitSimulation: vi.fn(),
     },
   }
@@ -120,6 +121,28 @@ describe("SimulazioneRunner", () => {
     const draft = JSON.parse(window.localStorage.getItem(DRAFT_KEY)!)
     expect(draft.answers["0"].scelta).toBe(0)
     expect(draft.selected).toBe(1)
+  })
+
+  it("scarta le pagine di un PDF ancora in elaborazione quando cambia il quesito", async () => {
+    vi.mocked(api.getSimulation).mockResolvedValueOnce({
+      ...mockSimulation,
+      domande: [{ ...mockSimulation.domande[1], testo_md: "Primo esercizio" }, mockSimulation.domande[1]],
+    })
+    let finishPdf!: (result: Awaited<ReturnType<typeof api.renderPdfPages>>) => void
+    vi.mocked(api.renderPdfPages).mockImplementationOnce(() => new Promise((resolve) => { finishPdf = resolve }))
+    renderRunner(queryClient)
+    fireEvent.click(await screen.findByRole("button", { name: /Inizia la prova/ }))
+    const file = new File(["%PDF-1.7"], "quesito1.pdf", { type: "application/pdf" })
+    fireEvent.paste(window, { clipboardData: { files: [file] } })
+    await waitFor(() => expect(api.renderPdfPages).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole("button", { name: "#2" }))
+
+    await act(async () => finishPdf({ pages: ["data:image/jpeg;base64,YQ=="], total_pages: 1, truncated: false }))
+
+    expect(screen.getByText("Quesito 2 di 2")).toBeDefined()
+    expect(screen.queryByAltText("Miniatura pagina 1")).toBeNull()
+    const draft = JSON.parse(window.localStorage.getItem(DRAFT_KEY)!)
+    expect(draft.answers).toEqual({})
   })
 
   it("consegna con conferma, mostra la correzione e cancella la bozza", async () => {

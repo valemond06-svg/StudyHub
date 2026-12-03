@@ -1,4 +1,4 @@
-"""Server locale (127.0.0.1): API JSON + file delle lezioni + player offline."""
+"""Server StudyHub: API JSON, file delle lezioni e player."""
 from __future__ import annotations
 
 import asyncio
@@ -14,17 +14,21 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.middleware.cors import CORSMiddleware
-from starlette.types import Message, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ..config import ui_dist_path
+from ..ai.vision import MAX_DECODED_BYTES, render_pdf_data_url
+from ..config import get_or_create_api_token, ui_dist_path
 from ..db import session
 from ..paths import uni_path
+from . import phone_bridge
 from .auth import get_current_token
 from .csrf import CSRFMiddleware, csrf_protect
 from .log_redaction import install_log_redaction
@@ -80,6 +84,7 @@ async def _expire_study_sessions() -> None:
 async def _lifespan(app: FastAPI):
     """Avvia la coda AI e la pulizia delle sessioni scadute."""
     install_log_redaction()
+    logging.getLogger("uvicorn.access").addFilter(phone_bridge.public_links_log_filter)
     from ..ai import jobs
 
     try:
@@ -99,11 +104,84 @@ async def _lifespan(app: FastAPI):
 app = FastAPI(title="StudyHub", lifespan=_lifespan)
 
 
-class _LocalCORSMiddleware(CORSMiddleware):
+def _is_loopback(host: str) -> bool:
+    return host in ("127.0.0.1", "::1", "localhost", "testclient", "::ffff:127.0.0.1")
+
+
+def _can_bootstrap_ui_cookie(request: Request) -> bool:
+    if not request.client or not _is_loopback(request.client.host):
+        return False
+    try:
+        host = request.url.hostname or ""
+    except ValueError:
+        return False
+    # Un dominio esterno può risolvere verso il loopback (DNS rebinding).
+    return _is_loopback(host) or host == "testserver"
+
+
+_PHONE_LINK_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+_LAN_PUBLIC_PREFIXES = ("/collega/", "/scatta/", "/api/phone-bridge/public/")
+
+
+class _NetworkGuardMiddleware:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        origin = Headers(scope=scope).get("origin") if scope["type"] == "http" else None
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        client = scope.get("client")
+        kind = phone_bridge.network_kind(client[0]) if client else None
+        path = scope["path"]
+        if kind is None:
+            await JSONResponse({"detail": "Rete non autorizzata."}, 403)(scope, receive, send)
+            return
+        if kind == "lan" and not phone_bridge.lan_allowed():
+            await JSONResponse({"detail": "Collegamento solo via Tailscale: attiva Tailscale sul telefono"}, 403)(
+                scope, receive, send,
+            )
+            return
+        if kind != "loopback" and path.startswith("/api/setup"):
+            await JSONResponse({"detail": "Configurazione consentita solo dal PC."}, 403)(scope, receive, send)
+            return
+        needs_auth = False
+        if scope["method"] != "OPTIONS" and not path.startswith(_LAN_PUBLIC_PREFIXES):
+            if kind == "lan" and path != "/api/health":
+                needs_auth = True
+            elif kind == "tailscale" and path.startswith("/api/") and path not in ("/api/health", "/api/csrf"):
+                needs_auth = True
+        if needs_auth:
+            request = Request(scope)
+            try:
+                await get_current_token(request.headers.get("authorization"), request.cookies.get("api_token"))
+            except (HTTPException, TypeError):
+                await JSONResponse({"detail": "Autenticazione richiesta."}, 401)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+class _LocalCORSMiddleware(CORSMiddleware):
+    def __init__(self, app: ASGIApp, **kwargs):
+        super().__init__(app, **kwargs)
+        self.same_host_cors = CORSMiddleware(app, allow_origin_regex=r".+", **kwargs)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        headers = Headers(scope=scope) if scope["type"] == "http" else Headers()
+        origin = headers.get("origin")
         if origin is None or self.is_allowed_origin(origin):
             await super().__call__(scope, receive, send)
+            return
+
+        try:
+            parsed = urlsplit(origin)
+        except ValueError:
+            parsed = None
+        if (parsed and parsed.scheme in ("http", "https") and parsed.hostname
+                and phone_bridge.network_kind(parsed.hostname) and parsed.hostname not in ("localhost", "testclient")
+                and not (parsed.path or parsed.query or parsed.fragment)
+                and parsed.username is None and parsed.netloc.lower() == headers.get("host", "").lower()):
+            await self.same_host_cors(scope, receive, send)
             return
 
         async def send_without_cors(message: Message) -> None:
@@ -133,6 +211,7 @@ app.add_middleware(
 
 # CSRF Middleware - sets csrf_token cookie on all responses
 app.add_middleware(CSRFMiddleware)
+app.add_middleware(_NetworkGuardMiddleware)
 
 def _json(path: Path, default):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
@@ -1050,6 +1129,136 @@ def study_session_photo(sid: int, body: PhotoAnswer, _csrf: None = Depends(csrf_
         raise HTTPException(413, str(e))
 
 
+class PdfPagesRequest(BaseModel):
+    data_url: str
+    max_pages: int = Field(default=4, ge=1, le=6)
+
+
+@app.post("/api/vision/pdf-pages")
+def pdf_pages(body: PdfPagesRequest, token: str = Depends(get_current_token), _csrf: None = Depends(csrf_protect)):
+    try:
+        return render_pdf_data_url(body.data_url, max_pages=body.max_pages)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except OverflowError as e:
+        raise HTTPException(413, str(e))
+
+
+class PhoneBridgeSession(BaseModel):
+    max_items: int = Field(default=4, ge=1, le=8)
+    label: str | None = Field(default=None, max_length=120)
+
+
+class PhoneBridgeLogin(BaseModel):
+    next_path: str = "/"
+
+
+def _phone_links(request: Request, path: str) -> list[dict]:
+    hosts = phone_bridge.detect_reachable_hosts(request.url.port or 8765, request.url.hostname)
+    return [{**host, "url": host["url"] + path} for host in hosts]
+
+
+@app.post("/api/phone-bridge/sessions")
+def phone_session_create(body: PhoneBridgeSession, request: Request, response: Response,
+                         token: str = Depends(get_current_token), _csrf: None = Depends(csrf_protect)):
+    bridge_id, secret = phone_bridge.create_session(body.max_items, body.label)
+    response.headers.update(_PHONE_LINK_HEADERS)
+    return {"bridge_id": bridge_id, "expires_in": phone_bridge.SESSION_TTL, "max_items": body.max_items,
+            "urls": _phone_links(request, f"/scatta/{bridge_id}/{secret}")}
+
+
+@app.get("/api/phone-bridge/sessions/{bridge_id}")
+def phone_session_get(bridge_id: str, response: Response, after: int = Query(0, ge=0),
+                      token: str = Depends(get_current_token)):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return phone_bridge.get_session(bridge_id, after)
+    except KeyError:
+        raise HTTPException(404, "Sessione assente o scaduta.") from None
+
+
+@app.delete("/api/phone-bridge/sessions/{bridge_id}")
+def phone_session_delete(bridge_id: str, token: str = Depends(get_current_token),
+                         _csrf: None = Depends(csrf_protect)):
+    try:
+        phone_bridge.close_session(bridge_id)
+    except KeyError:
+        raise HTTPException(404, "Sessione assente o scaduta.") from None
+    return {"ok": True}
+
+
+def _expired_phone_link() -> HTMLResponse:
+    return HTMLResponse(
+        '<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" '
+        'content="width=device-width, initial-scale=1"><title>Link non disponibile</title>'
+        '<h1>Link non disponibile</h1><p>Apri StudyHub sul PC per generarne uno nuovo.</p></html>',
+        status_code=404, headers=_PHONE_LINK_HEADERS,
+    )
+
+
+@app.get("/scatta/{bridge_id}/{secret}", include_in_schema=False)
+def phone_capture_page(bridge_id: str, secret: str):
+    try:
+        capture = phone_bridge.get_capture(bridge_id, secret)
+    except KeyError:
+        return _expired_phone_link()
+    return HTMLResponse(phone_bridge.capture_html(capture), headers=_PHONE_LINK_HEADERS)
+
+
+_MAX_UPLOAD_BODY = phone_bridge.MAX_UPLOAD_FILES * (4 * ((MAX_DECODED_BYTES + 2) // 3) + 128) + 1024
+
+
+@app.post("/api/phone-bridge/public/{bridge_id}/{secret}/upload")
+async def phone_capture_upload(bridge_id: str, secret: str, request: Request, previews: bool = False):
+    try:
+        remaining = phone_bridge.reserve_upload(bridge_id, secret, request.client.host if request.client else "")
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+            raise ValueError("La richiesta deve contenere JSON.")
+        payload = bytearray()
+        async for part in request.stream():
+            if len(payload) + len(part) > _MAX_UPLOAD_BODY:
+                raise OverflowError("Invio troppo grande.")
+            payload.extend(part)
+        try:
+            body = json.loads(payload)
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            raise ValueError("La richiesta deve contenere JSON valido.") from None
+        files = body.get("files") if isinstance(body, dict) else None
+        if (not isinstance(files, list) or not 1 <= len(files) <= phone_bridge.MAX_UPLOAD_FILES
+                or not all(isinstance(url, str) for url in files)):
+            raise ValueError(f"Invia da 1 a {phone_bridge.MAX_UPLOAD_FILES} immagini o PDF.")
+        result = await run_in_threadpool(phone_bridge.upload, bridge_id, secret, files, remaining, previews=previews)
+        return JSONResponse(result, headers=_PHONE_LINK_HEADERS)
+    except KeyError:
+        raise HTTPException(404, "Sessione assente o scaduta.", headers=_PHONE_LINK_HEADERS) from None
+    except phone_bridge.UploadRateLimited as e:
+        raise HTTPException(429, str(e), headers=_PHONE_LINK_HEADERS)
+    except ValueError as e:
+        raise HTTPException(400, str(e), headers=_PHONE_LINK_HEADERS)
+    except OverflowError as e:
+        raise HTTPException(413, str(e), headers=_PHONE_LINK_HEADERS)
+
+
+@app.post("/api/phone-bridge/login-code")
+def phone_login_create(body: PhoneBridgeLogin, request: Request, response: Response,
+                       token: str = Depends(get_current_token), _csrf: None = Depends(csrf_protect)):
+    code = phone_bridge.create_login(body.next_path)
+    response.headers.update(_PHONE_LINK_HEADERS)
+    return {"expires_in": phone_bridge.LOGIN_TTL, "urls": _phone_links(request, f"/collega/{code}")}
+
+
+@app.get("/collega/{code}", include_in_schema=False)
+def phone_login_consume(code: str):
+    try:
+        next_path = phone_bridge.consume_login(code)
+    except KeyError:
+        return _expired_phone_link()
+    response = RedirectResponse(next_path, status_code=303, headers=_PHONE_LINK_HEADERS)
+    response.set_cookie("api_token", phone_bridge.create_mobile_token(), httponly=True, samesite="lax",
+                        max_age=phone_bridge.MOBILE_TOKEN_TTL, path="/")
+    return response
+
+
 class Reveal(BaseModel):
     confidence: Confidence | None = None
     seconds: Seconds | None = None
@@ -1148,6 +1357,25 @@ def lecture_guided_prepare(lecture_id: int, token: str = Depends(get_current_tok
         raise HTTPException(409, "Questa lezione non ha ancora gli appunti AI: la lezione guidata parte da quelli.")
     guided.request(lecture_id)
     return guided.get(lecture_id)
+
+
+class GuidedCheckWork(BaseModel):
+    moment_idx: int = Field(ge=0)
+    images: list[str] = Field(default_factory=list)
+    text: str | None = None
+
+
+@app.post("/api/lectures/{lecture_id}/guided/check-work")
+def lecture_guided_check_work(lecture_id: int, body: GuidedCheckWork, token: str = Depends(get_current_token),
+                             _csrf: None = Depends(csrf_protect)):
+    from ..ai import guided
+
+    try:
+        return _ai_call(guided.check_quaderno, lecture_id, body.moment_idx, body.images, body.text)
+    except KeyError:
+        raise HTTPException(404, "Lezione guidata assente.") from None
+    except OverflowError as e:
+        raise HTTPException(413, str(e))
 
 
 @app.get("/api/study/topics/{topic_id}/lesson")
@@ -1401,17 +1629,8 @@ _clients: dict[str, dict] = {}
 def get_csrf(request: Request, response: Response):
     """Restituisce il token CSRF e assicura che il cookie CSRF sia presente.
     Per richieste da loopback locale (127.0.0.1/localhost), assicura anche il cookie api_token."""
-    client_host = request.client.host if request.client else ""
-    if client_host in ("127.0.0.1", "::1", "localhost", "testclient"):
-        from ..config import get_or_create_api_token
-        if "api_token" not in request.cookies:
-            response.set_cookie(
-                key="api_token",
-                value=get_or_create_api_token(),
-                httponly=True,
-                samesite="lax",
-                path="/",
-            )
+    if _can_bootstrap_ui_cookie(request) and "api_token" not in request.cookies:
+        _with_ui_cookie(response)
     return {"csrf_token": request.state.csrf_token}
 
 
@@ -1431,8 +1650,6 @@ def ui_clients(token: str = Depends(get_current_token)):
 
 
 def _with_ui_cookie(response: Response) -> Response:
-    from ..config import get_or_create_api_token
-
     response.set_cookie("api_token", get_or_create_api_token(), httponly=True, samesite="lax", path="/")
     return response
 
@@ -1459,7 +1676,7 @@ app.include_router(study_router)
 @app.api_route("/{rel:path}", methods=["GET", "HEAD"], include_in_schema=False)
 def index(request: Request, rel: str):
     section = rel.partition("/")[0].lower()
-    if section in {"api", "media", "video"} or "\\" in rel:
+    if section in {"api", "media", "video", "collega", "scatta"} or "\\" in rel:
         raise HTTPException(404)
 
     dist = ui_dist_path()
@@ -1473,7 +1690,10 @@ def index(request: Request, rel: str):
             headers = {"Cache-Control": "public, max-age=31536000, immutable"} if section == "assets" else NO_CACHE
             return FileResponse(target, headers=headers)
         if section != "assets" and rel != "favicon.png":
-            return _with_ui_cookie(FileResponse(entrypoint, headers=NO_CACHE))
+            response = FileResponse(entrypoint, headers=NO_CACHE)
+            if _can_bootstrap_ui_cookie(request):
+                return _with_ui_cookie(response)
+            return response
     elif section != "assets" and "." not in rel.rpartition("/")[2]:
         _warn_missing_ui(dist)
         return HTMLResponse(MISSING_UI_HTML, status_code=503, headers=NO_CACHE)

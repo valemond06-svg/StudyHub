@@ -1,9 +1,11 @@
-import { Menu, Search, Bell, Sun, Moon, Monitor, MoonStar, CheckCheck } from "lucide-react"
+import { useState } from "react"
+import { Menu, Search, Bell, Sun, Moon, Monitor, MoonStar, CheckCheck, Smartphone } from "lucide-react"
 import * as Popover from "@radix-ui/react-popover"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useUIStore } from "@/store/ui"
 import { Button } from "@/components/ui/button"
+import { PhoneConnectDialog } from "@/components/layout/PhoneConnectDialog"
 import { api, describeError } from "@/lib/api"
 import { shortcutLabel } from "@/lib/platform"
 import { dedupeNotifications } from "@/lib/notifications"
@@ -14,6 +16,8 @@ import type { NotificationItem } from "@/types"
 const THEME_LABEL = { system: "Sistema", light: "Chiaro", dark: "Scuro", oled: "OLED" } as const
 
 export function Header() {
+  const location = useLocation()
+  const [phoneOpen, setPhoneOpen] = useState(false)
   const theme = useUIStore((s) => s.theme)
   const setTheme = useUIStore((s) => s.setTheme)
   const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen)
@@ -72,8 +76,12 @@ export function Header() {
           {themeIcon()}
         </Button>
 
+        <Button type="button" variant="ghost" size="icon" aria-label="Collega telefono" title="Collega telefono" onClick={() => setPhoneOpen(true)}>
+          <Smartphone className="h-5 w-5" />
+        </Button>
         <NotificationsBell />
       </div>
+      <PhoneConnectDialog open={phoneOpen} onClose={() => setPhoneOpen(false)} nextPath={`${location.pathname}${location.search}`} />
     </header>
   )
 }

@@ -21,7 +21,7 @@ from fsrs import Card, Rating
 from ..ai.claude_runner import ClaudeError, RateLimited
 from ..ai.llm import run_json, run_json_content
 from ..ai.privacy import scope
-from ..ai.vision import MAX_PHOTOS_PER_ANSWER, check_data_urls, photo_notice, prepare_images
+from ..ai.vision import MAX_PHOTOS_PER_ANSWER, PDF_DATA_PREFIX, check_data_urls, photo_notice, prepare_images
 from ..db import session
 from .flashcards import _iso, scheduler
 from .mastery import KIND_WEIGHT, item_states, overview, topic_mastery
@@ -326,7 +326,8 @@ visibile NON inventarne il contenuto e dillo nel feedback."""
 def _grade_photo(it: dict, text: str, images: list[str], course: str | None) -> tuple[float, str, list]:
     """Correzione di uno svolgimento fotografato: stesso schema e stesso percorso LLM (run_json_content) dell'esame."""
     rubric = json.loads(it["rubric"] or "[]")
-    pronte, _ = prepare_images(images[:MAX_PHOTOS_PER_ANSWER])
+    allegate = images[:MAX_PHOTOS_PER_ANSWER]
+    pronte, escluse = prepare_images(allegate)
     if not pronte:
         raise ValueError("Nessuna foto valida: riprova con un'immagine più nitida.")
     crit = ("Criteri:\n" + "\n".join(f"{i + 1}. {c}" for i, c in enumerate(rubric)) + "\n\n") if rubric else ""
@@ -342,7 +343,8 @@ def _grade_photo(it: dict, text: str, images: list[str], course: str | None) -> 
         raise ClaudeError("Le foto non sono state lette: nessun modello con vista è disponibile ora. Riprova più tardi "
                           "o scrivi la risposta.")
     score, feedback, crit = _parse_grade(res.data)
-    notice = photo_notice(len(images[:MAX_PHOTOS_PER_ANSWER]), len(pronte), read)["avviso"]
+    unit = "pagine o foto" if any(url.startswith(PDF_DATA_PREFIX) for url in allegate) else "foto"
+    notice = photo_notice(len(pronte) + escluse, len(pronte), read, unit=unit)["avviso"]
     return score, (f"**{notice}**\n\n{feedback}" if notice else feedback), crit
 
 

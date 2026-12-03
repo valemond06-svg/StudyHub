@@ -23,6 +23,7 @@ from ..ai.prompt import Prompt, is_generated_material
 from ..config import settings
 from ..db import session
 from ..filelock import file_lock
+from ..ingest.extract import PDF_LOCK
 from ..paths import uni_path
 
 MODEL = "sonnet"
@@ -152,17 +153,16 @@ def _exam_docs_content(db, docs: list[dict], max_images: int) -> tuple[list[dict
     for d in docs:
         path = uni_path(d["path"])
         pages = db.execute("SELECT * FROM pages WHERE doc_id=? ORDER BY page", (d["id"],)).fetchall()
-        doc = pymupdf.open(path)
         content.append({"type": "text", "text": f"\n=== Appello: {path.name} ==="})
-        for p in pages:
-            text = doc[p["page"] - 1].get_text("text").strip()
-            if (p["is_scan"] or (p["is_visual"] and len(text) < 300)) and n_img < max_images:
-                content.append({"type": "text", "text": f"--- pagina {p['page']} (immagine) ---"})
-                n_img += 1
-            elif text:
-                content.append(Prompt(f"--- pagina {p['page']} ---\n{text}",
-                                      is_generated_material(d["path"])).block())
-        doc.close()
+        with PDF_LOCK, pymupdf.open(path) as doc:
+            for p in pages:
+                text = doc[p["page"] - 1].get_text("text").strip()
+                if (p["is_scan"] or (p["is_visual"] and len(text) < 300)) and n_img < max_images:
+                    content.append({"type": "text", "text": f"--- pagina {p['page']} (immagine) ---"})
+                    n_img += 1
+                elif text:
+                    content.append(Prompt(f"--- pagina {p['page']} ---\n{text}",
+                                          is_generated_material(d["path"])).block())
         used.append(d["path"])
     return content, used
 

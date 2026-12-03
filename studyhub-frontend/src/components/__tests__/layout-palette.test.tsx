@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -7,14 +7,17 @@ import { MainLayout } from "@/components/layout/MainLayout"
 import { useUIStore } from "@/store/ui"
 import { api } from "@/lib/api"
 import { toSearchResponse, type SearchResponse } from "@/lib/search"
+import QRCode from "qrcode"
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api")
   return {
     ...actual,
-    api: { search: vi.fn(), searchSemantic: vi.fn(), getCourses: vi.fn(), getLecture: vi.fn(), getNotifications: vi.fn(), markNotificationsRead: vi.fn() },
+    api: { search: vi.fn(), searchSemantic: vi.fn(), getCourses: vi.fn(), getLecture: vi.fn(), getNotifications: vi.fn(), markNotificationsRead: vi.fn(), createPhoneLoginCode: vi.fn() },
   }
 })
+
+vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn() } }))
 
 function Where() {
   const loc = useLocation()
@@ -150,6 +153,50 @@ describe("Ricerca globale", () => {
 })
 
 describe("Layout", () => {
+  it("collega il telefono alla pagina corrente e mostra solo i link Tailscale", async () => {
+    const tailscale = "http://studyhub.example.test:8765/collega/primo"
+    const lan = "http://192.168.1.2:8765/collega/primo"
+    const second = "http://studyhub.example.test:8765/collega/secondo"
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
+    vi.mocked(QRCode.toDataURL).mockResolvedValue("data:image/png;base64,YQ==" as never)
+    vi.mocked(api.createPhoneLoginCode)
+      .mockResolvedValueOnce({ expires_in: 300, urls: [{ kind: "tailscale", label: "Tailscale", url: tailscale }, { kind: "lan", label: "Wi-Fi locale", url: lan }] })
+      .mockResolvedValueOnce({ expires_in: 300, urls: [{ kind: "tailscale", label: "Tailscale", url: second }] })
+      .mockResolvedValueOnce({ expires_in: 300, urls: [{ kind: "lan", label: "Wi-Fi locale", url: lan }] })
+
+    try {
+      renderApp("/corsi/7?tab=lezioni")
+      expect(api.createPhoneLoginCode).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "Collega telefono" }))
+      const dialog = within(screen.getByRole("dialog", { name: "Collega telefono" }))
+      expect(await dialog.findByAltText("QR Code per il telefono")).toBeDefined()
+      expect(dialog.getByText(/monouso e vale 5 minuti/)).toBeDefined()
+      expect(api.createPhoneLoginCode).toHaveBeenCalledExactlyOnceWith("/corsi/7?tab=lezioni")
+      expect(QRCode.toDataURL).toHaveBeenLastCalledWith(tailscale, { width: 240, margin: 1 })
+
+      expect(dialog.queryByText("Wi-Fi locale")).toBeNull()
+      expect(dialog.queryByRole("combobox", { name: "Connessione" })).toBeNull()
+      fireEvent.click(dialog.getByRole("button", { name: "Copia link" }))
+      expect(await dialog.findByRole("button", { name: "Copiato ✓" })).toBeDefined()
+      expect(writeText).toHaveBeenCalledWith(tailscale)
+
+      fireEvent.click(dialog.getByRole("button", { name: "Genera nuovo QR" }))
+      expect(await dialog.findByDisplayValue(second)).toBeDefined()
+      expect(api.createPhoneLoginCode).toHaveBeenCalledTimes(2)
+      fireEvent.click(dialog.getByRole("button", { name: "Genera nuovo QR" }))
+      expect((await dialog.findByRole("alert")).textContent).toBe("Attiva Tailscale su PC e telefono")
+      expect(dialog.queryByAltText("QR Code per il telefono")).toBeNull()
+      expect(QRCode.toDataURL).toHaveBeenLastCalledWith(second, { width: 240, margin: 1 })
+      fireEvent.click(dialog.getByRole("button", { name: "Chiudi" }))
+      expect(screen.queryByRole("dialog", { name: "Collega telefono" })).toBeNull()
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
+  })
+
   it("il menu mobile parte chiuso, si apre dal pulsante e si chiude con Esc o cambiando pagina", async () => {
     renderApp()
     const sidebar = document.getElementById("app-sidebar")!

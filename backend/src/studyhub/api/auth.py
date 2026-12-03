@@ -23,18 +23,19 @@ async def get_current_token(
     """
     # Get token dynamically to pick up env changes (important for tests)
     from ..config import get_or_create_api_token
+    from . import phone_bridge
     expected_token = get_or_create_api_token()
 
     # Check Authorization header: "Bearer <token>"
     if authorization:
         if authorization.startswith("Bearer "):
             token = authorization[7:]  # Remove "Bearer " prefix
-            if secrets.compare_digest(token, expected_token):
+            if secrets.compare_digest(token, expected_token) or phone_bridge.verify_mobile_token(token):
                 return token
 
     # Check cookie
     if api_token_cookie:
-        if secrets.compare_digest(api_token_cookie, expected_token):
+        if secrets.compare_digest(api_token_cookie, expected_token) or phone_bridge.verify_mobile_token(api_token_cookie):
             return api_token_cookie
 
     raise HTTPException(

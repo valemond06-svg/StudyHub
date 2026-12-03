@@ -14,6 +14,7 @@ from mcp.server.mcpserver import MCPServer
 
 from .ai.prompt import Prompt, is_generated_material
 from .db import session
+from .ingest.extract import PDF_LOCK
 from .paths import uni_path
 
 server = MCPServer(
@@ -154,11 +155,8 @@ def get_document_page(doc_id: int, page: int) -> str:
         raise ValueError("Documento PDF non trovato")
     if is_generated_material(d["path"]):
         return "Documento disponibile in StudyHub."
-    doc = pymupdf.open(uni_path(d["path"]))
-    try:
+    with PDF_LOCK, pymupdf.open(uni_path(d["path"])) as doc:
         text = doc[page - 1].get_text("text").strip()
-    finally:
-        doc.close()
     if text:
         return text
     with session() as db:  # scansione: vale la trascrizione salvata nell'indice

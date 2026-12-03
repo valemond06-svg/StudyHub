@@ -20,7 +20,7 @@ from pathlib import Path
 import pymupdf
 
 from ..db import session
-from ..ingest.extract import render_page
+from ..ingest.extract import PDF_LOCK, render_page
 from ..paths import rel_to_uni, uni_path
 from .claude_runner import image_block
 from .prompt import Prompt, is_generated_material
@@ -188,9 +188,8 @@ def _exam_rules(db, course_id: int) -> Prompt:
 
 
 def _render(pdf: Path, page_no: int, sha: str) -> Path:
-    doc = pymupdf.open(pdf)
-    rect = doc[page_no - 1].rect
-    doc.close()
+    with PDF_LOCK, pymupdf.open(pdf) as doc:
+        rect = doc[page_no - 1].rect
     dpi = int(min(150, MAX_LONG_SIDE / (max(rect.width, rect.height) / 72)))
     return render_page(pdf, page_no, sha, dpi=dpi)
 
@@ -223,19 +222,18 @@ def build_input(lecture_id: int) -> tuple[dict, list[dict], list[dict], str]:
     n_img = 0
     if pdf:
         pdf_path = uni_path(pdf["path"])
-        doc = pymupdf.open(pdf_path)
         content.append(Prompt(f"\n=== Appunti/slide della lezione: {Path(pdf['path']).name} ===",
                               is_generated_material(pdf["path"])).block())
-        for p in pages:
-            if (p["is_scan"] or p["is_visual"]) and n_img < MAX_IMAGES:
-                content.append({"type": "text", "text": f"--- pagina {p['page']} (immagine) ---"})
-                content.append(image_block(_render(pdf_path, p["page"], pdf["sha256"])))
-                n_img += 1
-            else:
-                text = doc[p["page"] - 1].get_text("text").strip()
-                if text:
-                    content.append({"type": "text", "text": f"--- pagina {p['page']} ---\n{text}"})
-        doc.close()
+        with PDF_LOCK, pymupdf.open(pdf_path) as doc:
+            for p in pages:
+                if (p["is_scan"] or p["is_visual"]) and n_img < MAX_IMAGES:
+                    content.append({"type": "text", "text": f"--- pagina {p['page']} (immagine) ---"})
+                    content.append(image_block(_render(pdf_path, p["page"], pdf["sha256"])))
+                    n_img += 1
+                else:
+                    text = doc[p["page"] - 1].get_text("text").strip()
+                    if text:
+                        content.append({"type": "text", "text": f"--- pagina {p['page']} ---\n{text}"})
         sources.append({"tipo": "pdf", "doc_id": pdf["id"], "path": pdf["path"], "immagini": n_img})
         hash_parts.append(pdf["sha256"])
     else:

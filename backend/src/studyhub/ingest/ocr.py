@@ -18,7 +18,7 @@ from ..config import LOCAL_DIR
 from ..db import session
 from ..paths import uni_path
 from .chunking import chunk_pages
-from .extract import Page
+from .extract import PDF_LOCK, Page
 
 BATCH_PAGES = 5
 DPI = 130
@@ -79,16 +79,17 @@ def pending() -> list[dict]:
 def _transcribe(path, n_pages: int) -> list[dict]:
     out = []
     # Le immagini possono contenere dati personali invisibili all'estrazione testuale.
-    with scope(kind="personal_notes", private=True), pymupdf.open(path) as doc:
+    with scope(kind="personal_notes", private=True):
         for start in range(0, n_pages, BATCH_PAGES):
             content: list[dict] = []
-            for i in range(start, min(start + BATCH_PAGES, n_pages)):
-                page = doc[i]
-                scale = min(DPI / 72, MAX_SIDE / max(page.rect.width, page.rect.height))
-                pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
-                data = base64.b64encode(pixmap.tobytes("jpeg", jpg_quality=85)).decode("ascii")
-                content += [{"type": "text", "text": f"Pagina {i + 1}:"},
-                            {"type": "image", "media_type": "image/jpeg", "data": data}]
+            with PDF_LOCK, pymupdf.open(path) as doc:
+                for i in range(start, min(start + BATCH_PAGES, n_pages)):
+                    page = doc[i]
+                    scale = min(DPI / 72, MAX_SIDE / max(page.rect.width, page.rect.height))
+                    pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+                    data = base64.b64encode(pixmap.tobytes("jpeg", jpg_quality=85)).decode("ascii")
+                    content += [{"type": "text", "text": f"Pagina {i + 1}:"},
+                                {"type": "image", "media_type": "image/jpeg", "data": data}]
             out += run_json_content(SYSTEM, content, SCHEMA, require_images=True).data["pagine"]
     return out
 

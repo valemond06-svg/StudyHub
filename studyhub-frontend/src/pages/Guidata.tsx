@@ -7,8 +7,10 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Clapperboard, Headphones, Lightbulb, Loader2,
   NotebookPen, Pause, Play, RotateCcw, Sparkles, Target, Volume2, X,
 } from "lucide-react"
-import { api, describeError, type GuidedLesson, type GuidedMoment } from "@/lib/api"
+import { api, describeError, type GuidedCheckWorkResult, type GuidedLesson, type GuidedMoment } from "@/lib/api"
 import { toLectureMedia, formatTime } from "@/lib/lecture-media"
+import { PhotoUpload } from "@/components/camera/PhotoUpload"
+import { Badge, type BadgeProps } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { MathMarkdown } from "@/components/ui/math-markdown"
@@ -132,12 +134,51 @@ function Lavagna({ m, idx, lectureId, audio, voce }: {
   )
 }
 
-function Quaderno({ m }: { m: GuidedMoment }) {
+const WORK_VERDICTS: Record<GuidedCheckWorkResult["esito"], { label: string; variant: BadgeProps["variant"] }> = {
+  corretto: { label: "Corretto", variant: "success" },
+  parziale: { label: "Parziale", variant: "warning" },
+  da_rivedere: { label: "Da rivedere", variant: "destructive" },
+}
+
+function Quaderno({ m, lectureId, momentIdx, courseId }: { m: GuidedMoment; lectureId: number; momentIdx: number; courseId?: number | null }) {
   const q = m.quaderno
+  const queryClient = useQueryClient()
   const [left, setLeft] = useState<number | null>(null)
   const [hint, setHint] = useState(false)
   const [passi, setPassi] = useState(0)
-  useEffect(() => { setLeft(null); setHint(false); setPassi(0) }, [m])
+  const [photos, setPhotos] = useState<string[]>([])
+  const [uploadingPhotos, setUploadingPhotos] = useState(false)
+  const [noteText, setNoteText] = useState("")
+  const note = noteText.trim()
+  const check = useMutation({
+    mutationFn: () => api.checkGuidedQuaderno(lectureId, momentIdx, { images: photos, text: note || undefined }),
+  })
+  const feedback = check.data
+  const verdict = feedback && WORK_VERDICTS[feedback.esito]
+  const save = useMutation({
+    mutationFn: (id: number) => {
+      const sections = [`## Consegna\n\n${q.consegna}`]
+      if (note) sections.push(`## Appunti o risposta finale\n\n${note}`)
+      if (feedback && verdict) {
+        sections.push(`## Feedback AI · ${verdict.label}\n\n${feedback.feedback_md}`)
+        if (feedback.errore_principale) sections.push(`**Errore principale**\n\n${feedback.errore_principale}`)
+        if (feedback.prossimo_passo) sections.push(`**Prossimo passo**\n\n${feedback.prossimo_passo}`)
+        if (feedback.foto?.avviso) sections.push(feedback.foto.avviso)
+      }
+      return studyApi.createNote({
+        course_id: id,
+        lecture_id: lectureId,
+        timestamp_s: m.inizio_s,
+        body: sections.join("\n\n"),
+        tags: ["esercizio", "guidata"],
+      })
+    },
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["study-notes"] }) },
+  })
+  const { reset: resetCheck } = check
+  const { reset: resetSave } = save
+  const busy = check.isPending || save.isPending
+
   useEffect(() => {
     if (left === null || left <= 0) return
     const id = setTimeout(() => setLeft(left - 1), 1000)
@@ -171,6 +212,49 @@ function Quaderno({ m }: { m: GuidedMoment }) {
           )}
         </ol>
       )}
+      <section className="space-y-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-700" aria-label="Verifica il tuo svolgimento">
+        <h3 className="text-sm font-semibold">Verifica il tuo svolgimento (foto, PDF o telefono)</h3>
+        <PhotoUpload
+          photos={photos}
+          onPhotosChange={(items) => { setPhotos(items); resetCheck(); resetSave() }}
+          onBusyChange={setUploadingPhotos}
+          maxPhotos={4}
+          label="Foto o PDF dello svolgimento"
+          disabled={busy}
+        />
+        <label className="block space-y-1 text-sm">
+          <span>Appunti o risposta finale (facoltativo)</span>
+          <textarea
+            value={noteText}
+            onChange={(event) => { setNoteText(event.target.value); resetCheck(); resetSave() }}
+            disabled={busy}
+            rows={3}
+            className="block w-full rounded-md border border-neutral-200 bg-neutral-50 p-2 text-base focus-visible:outline-2 focus-visible:outline-accent-500 dark:border-neutral-700 dark:bg-neutral-950"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" disabled={busy || uploadingPhotos || (!photos.length && !note)} onClick={() => { resetSave(); check.mutate() }}>
+            {check.isPending ? "Controllo in corso…" : "Fai controllare all'AI"}
+          </Button>
+          {courseId != null && (
+            <Button type="button" variant="outline" disabled={busy || save.isSuccess} onClick={() => save.mutate(courseId)}>
+              {save.isPending ? "Salvataggio in corso…" : "Salva esercizio nel Quaderno"}
+            </Button>
+          )}
+          {save.isSuccess && <Link to="/quaderno" className="text-sm font-medium underline">Apri nel Quaderno</Link>}
+        </div>
+        {check.error && <p role="alert" className="text-sm text-error-600">{describeError(check.error, "Verifica dello svolgimento non riuscita.")}</p>}
+        {save.error && <p role="alert" className="text-sm text-error-600">{describeError(save.error, "Salvataggio nel Quaderno non riuscito.")}</p>}
+        {feedback && verdict && (
+          <div className="space-y-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700" aria-live="polite">
+            <Badge variant={verdict.variant}>{verdict.label}</Badge>
+            <MathMarkdown content={feedback.feedback_md} />
+            {feedback.errore_principale && <div><p className="font-medium">Errore principale</p><MathMarkdown content={feedback.errore_principale} /></div>}
+            {feedback.prossimo_passo && <div><p className="font-medium">Prossimo passo</p><MathMarkdown content={feedback.prossimo_passo} /></div>}
+            {feedback.foto?.avviso && <p className="rounded-md bg-warning-500/10 p-2">{feedback.foto.avviso}</p>}
+          </div>
+        )}
+      </section>
     </div>
   )
 }
@@ -373,7 +457,7 @@ export function Guidata() {
               </div>
             )}
             {fase === "lavagna" && <Lavagna m={m} idx={mi} lectureId={lectureId} audio={audio} voce={voce} />}
-            {fase === "quaderno" && <Quaderno m={m} />}
+            {fase === "quaderno" && <Quaderno key={JSON.stringify([lectureId, mi, m])} m={m} lectureId={lectureId} momentIdx={mi} courseId={courseId} />}
             {fase === "verifica" && <Verifica m={m} onDone={(ok) => setScore((s) => ({ ...s, [mi]: ok }))} />}
           </CardContent></Card>
 

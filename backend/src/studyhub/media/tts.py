@@ -120,10 +120,8 @@ def _synthesize_modal(engine: str, voice_name: str, items: list[tuple[str, str]]
     return written
 
 
-def synthesize_many(
-    items: list[tuple[str, str]], dest_dir: Path, *, edge_fallbacks: set[str] | None = None,
-) -> dict[str, Path]:
-    """Restituisce le clip riuscite e, se richiesto, annota i ripieghi su Edge."""
+def allowed_items(items: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """Restituisce nome, testo originale e testo pulito delle clip ammesse."""
     allowed = []
     for name, text in items:
         cleaned = _pulisci(text)
@@ -133,6 +131,14 @@ def synthesize_many(
             log.warning("Clip %s saltata per sensibilità alta", name)
             continue
         allowed.append((name, text, cleaned))
+    return allowed
+
+
+def synthesize_many(
+    items: list[tuple[str, str]], dest_dir: Path, *, edge_fallbacks: set[str] | None = None,
+) -> dict[str, Path]:
+    """Restituisce le clip riuscite e, se richiesto, annota i ripieghi su Edge."""
+    allowed = allowed_items(items)
     if not allowed:
         return {}
 

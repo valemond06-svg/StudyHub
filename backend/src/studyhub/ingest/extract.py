@@ -6,10 +6,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import RLock
 
 import pymupdf
 
 from ..config import LOCAL_DIR
+
+PDF_LOCK = RLock()
 
 PAGE_CACHE = LOCAL_DIR / "cache" / "pages"
 PAGE_CACHE_MAX_BYTES = 500 * 1024 * 1024
@@ -39,30 +42,33 @@ class Extracted:
 
 
 def _pdf(path: Path) -> Extracted:
-    doc = pymupdf.open(path)
-    title = (doc.metadata or {}).get("title") or path.stem
-    pages = []
-    for p in doc:
-        text = p.get_text("text").strip()
-        chars = len(text)
-        n_images = len(p.get_images(full=False))
-        math_glyphs = sum(ch in _MATH_CHARS for ch in text)
-        math_font = any(_MATH_FONT.search(f[3] or "") for f in p.get_fonts(full=False))
+    with PDF_LOCK:
+        doc = pymupdf.open(path)
         try:
-            n_drawings = len(p.get_drawings()) if chars < 4000 else 0
-        except Exception:
-            n_drawings = 0
-        is_scan = chars < 40 and n_images > 0
-        # "Visiva" = da mandare a Claude come immagine perché il testo estratto non basta:
-        # scansioni, formule dense, schemi/figure con poco testo. Le pagine di solo testo no.
-        equations = text.count("=") + math_glyphs
-        is_visual = (is_scan
-                     or (math_font and equations >= 6)
-                     or math_glyphs >= 12
-                     or n_drawings > 150
-                     or (n_images > 0 and chars < 300))
-        pages.append(Page(p.number + 1, text, is_scan, is_visual))
-    doc.close()
+            title = (doc.metadata or {}).get("title") or path.stem
+            pages = []
+            for p in doc:
+                text = p.get_text("text").strip()
+                chars = len(text)
+                n_images = len(p.get_images(full=False))
+                math_glyphs = sum(ch in _MATH_CHARS for ch in text)
+                math_font = any(_MATH_FONT.search(f[3] or "") for f in p.get_fonts(full=False))
+                try:
+                    n_drawings = len(p.get_drawings()) if chars < 4000 else 0
+                except Exception:
+                    n_drawings = 0
+                is_scan = chars < 40 and n_images > 0
+                # "Visiva" = da mandare a Claude come immagine perché il testo estratto non basta:
+                # scansioni, formule dense, schemi/figure con poco testo. Le pagine di solo testo no.
+                equations = text.count("=") + math_glyphs
+                is_visual = (is_scan
+                             or (math_font and equations >= 6)
+                             or math_glyphs >= 12
+                             or n_drawings > 150
+                             or (n_images > 0 and chars < 300))
+                pages.append(Page(p.number + 1, text, is_scan, is_visual))
+        finally:
+            doc.close()
     return Extracted("pdf", title.strip() or path.stem, pages)
 
 
@@ -104,17 +110,18 @@ def render_page(pdf: Path, page: int, key: str, dpi: int = 120) -> Path:
     """PNG di una pagina, generato solo quando serve (UI, OCR, Claude) e tenuto in cache."""
     PAGE_CACHE.mkdir(parents=True, exist_ok=True)
     out = PAGE_CACHE / f"{key[:20]}_{page}_{dpi}.png"
-    if out.exists():
-        out.touch()  # aggiorna l'età per la LRU
-        return out
-    doc = pymupdf.open(pdf)
-    try:
-        pix = doc[page - 1].get_pixmap(dpi=dpi)
-        tmp = out.with_suffix(".part")
-        pix.save(str(tmp), output="png")
-        tmp.replace(out)
-    finally:
-        doc.close()
+    with PDF_LOCK:
+        if out.exists():
+            out.touch()  # aggiorna l'età per la LRU
+            return out
+        doc = pymupdf.open(pdf)
+        try:
+            pix = doc[page - 1].get_pixmap(dpi=dpi)
+            tmp = out.with_suffix(".part")
+            pix.save(str(tmp), output="png")
+            tmp.replace(out)
+        finally:
+            doc.close()
     _prune_cache()
     return out
 

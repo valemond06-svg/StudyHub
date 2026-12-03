@@ -29,6 +29,7 @@ from pathlib import Path
 
 from ..config import LOCAL_DIR, settings, get_local_llm_key
 from ..filelock import LockTimeout, file_lock
+from . import codex_runner
 from .claude_runner import ClaudeError, RateLimited, run as claude_run
 from .privacy import CLAUDE_SUBSCRIPTION_KINDS, check_external_allowed, log_provider_selection
 from .prompt import Prompt
@@ -184,7 +185,7 @@ def get_local_llm_url(exclude: tuple | list = ()) -> str | None:
 @dataclass
 class LLMResult:
     data: dict
-    provider: str      # local | gemini | claude
+    provider: str      # local | gemini | claude | modal | codex
     model: str
     duration_s: float
     images_sent: int = 0   # foto davvero consegnate a un modello con vista (0 = nessuna letta)
@@ -757,22 +758,23 @@ def run_json_content(system: str, content: list[dict], schema: dict, quality: st
     """Come run_json ma con contenuto misto: blocchi {"type": "text", "text"} e {"type": "image", "media_type", "data"}.
 
     Le foto vanno solo a un modello con vista: server locale che le legge (rilevato da /props o /v1/models, altrimenti
-    si prova e si ripiega) oppure Claude. Gemini via agy non le riceve. Se nessuno può, la chiamata si rifà con il solo
+    si prova e si ripiega), Claude o Codex. Se nessuno può, la chiamata si rifà con il solo
     testo e `images_sent` resta 0: chi chiama DEVE dirlo all'utente, le foto non sono state lette.
     Con `require_images` l'ultimo errore di visione risale al chiamante senza ripiegare sul testo."""
-    images = [b for b in content if b.get("type") == "image"]
+    has_images = any(b.get("type") == "image" for b in content)
     prompt = Prompt.from_blocks(content)
-    if not images:
+    text = prompt.text
+    private = private or prompt.ocr_source or any(b.get("ocr_source") for b in content)
+    if not has_images:
         if require_images:
             raise NoVision("Nessuna immagine da leggere.")
         return run_json(system, prompt, schema, quality, kind=kind, private=private)
-    text = prompt.text
-    private = private or prompt.ocr_source
     content = [{k: v for k, v in block.items() if k != "ocr_source"} for block in content]
     content = _validated_vision_content(content)
+    images = [b for b in content if b.get("type") == "image"]
     decision = check_external_allowed("claude", text, kind=kind, private=private)
     providers = [p for p in _providers_for(decision, text, kind, private) if p in ("local", "claude")] \
-        if decision.allowed else ["local"]
+        if decision.allowed and not private else ["local"]
     if not decision.allowed:
         log_provider_selection("claude", decision)
     vision_error = None
@@ -788,7 +790,19 @@ def run_json_content(system: str, content: list[dict], schema: dict, quality: st
                 return LLMResult(res.data, "claude", res.model, res.duration_s, images_sent=len(images))
         except (ClaudeError, OSError) as e:
             vision_error = e  # NoVision, host caduto, quota: si prova il successivo
-    if require_images:
+    if not private and decision.allowed and "claude" in providers:
+        codex_decision = check_external_allowed("codex", text, kind=kind, private=private)
+        if (codex_decision.allowed and codex_decision.sensitivity in ("none", "low")
+                and codex_runner.available()):
+            try:
+                res = codex_runner.run(system, text, schema, effort="low" if quality == "veloce" else "medium",
+                                       images=images)
+                return LLMResult(res.data, "codex", res.model, res.duration_s, images_sent=len(images))
+            except codex_runner.CodexError as e:
+                vision_error = e
+            except OSError as e:
+                vision_error = codex_runner.CodexError(str(e))
+    if require_images or providers == ["local"]:
         if not decision.allowed and isinstance(vision_error, NoVision):
             raise VisionBlockedByPrivacy(decision.reason) from vision_error
         raise vision_error or NoVision("Nessun provider con vista disponibile.")

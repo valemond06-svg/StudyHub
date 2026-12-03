@@ -264,6 +264,44 @@ export interface GuidedResponse {
   estimated_minutes?: number
 }
 
+export interface PdfPagesResult {
+  pages: string[]
+  total_pages: number
+  truncated: boolean
+}
+
+export interface PhoneBridgeUrl {
+  kind: string
+  label: string
+  url: string
+}
+
+export interface PhoneLoginCode {
+  expires_in: number
+  urls: PhoneBridgeUrl[]
+}
+
+export interface PhoneBridgeSession extends PhoneLoginCode {
+  bridge_id: string
+  max_items: number
+}
+
+export interface PhoneBridgePoll {
+  items: string[]
+  total: number
+  max_items: number
+  expires_in: number
+}
+
+export interface GuidedCheckWorkResult {
+  esito: "corretto" | "parziale" | "da_rivedere"
+  feedback_md: string
+  errore_principale: string
+  prossimo_passo: string
+  provider?: string
+  foto?: { allegate: number; lette: number; avviso?: string | null }
+}
+
 function enhanceCourse(course: any): Course {
   return {
     ...course,
@@ -289,8 +327,34 @@ export const api = {
   getGuidedLesson: (id: number) => request<GuidedResponse>(`/api/lectures/${id}/guided`),
   prepareGuidedLesson: (id: number) =>
     request<GuidedResponse>(`/api/lectures/${id}/guided/prepare`, { method: "POST" }),
+  checkGuidedQuaderno: (lectureId: number, momentIdx: number, work: { images?: string[]; text?: string }) =>
+    request<GuidedCheckWorkResult>(`/api/lectures/${lectureId}/guided/check-work`, {
+      method: "POST",
+      body: JSON.stringify({ moment_idx: momentIdx, ...work }),
+    }),
   generateLectureNotes: (id: number) =>
     request<{ queued: number }>(`/api/lectures/${id}/notes`, { method: "POST" }),
+
+  // Foto, PDF e collegamento del telefono
+  renderPdfPages: (dataUrl: string, maxPages?: number) =>
+    request<PdfPagesResult>("/api/vision/pdf-pages", {
+      method: "POST",
+      body: JSON.stringify({ data_url: dataUrl, max_pages: maxPages }),
+    }),
+  createPhoneBridgeSession: (maxItems?: number, label?: string) =>
+    request<PhoneBridgeSession>("/api/phone-bridge/sessions", {
+      method: "POST",
+      body: JSON.stringify({ max_items: maxItems, label }),
+    }),
+  pollPhoneBridgeSession: (bridgeId: string, after = 0) =>
+    request<PhoneBridgePoll>(`/api/phone-bridge/sessions/${encodeURIComponent(bridgeId)}${q({ after })}`),
+  deletePhoneBridgeSession: (bridgeId: string) =>
+    request<{ ok: boolean }>(`/api/phone-bridge/sessions/${encodeURIComponent(bridgeId)}`, { method: "DELETE" }),
+  createPhoneLoginCode: (nextPath?: string) =>
+    request<PhoneLoginCode>("/api/phone-bridge/login-code", {
+      method: "POST",
+      body: JSON.stringify({ next_path: nextPath }),
+    }),
 
   // AI
   getAIStatus: () => request<AIStatusResponse>(`/api/ai/status`),

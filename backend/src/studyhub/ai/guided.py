@@ -17,6 +17,7 @@ import json
 import logging
 import queue
 import threading
+from dataclasses import dataclass
 from datetime import datetime
 from math import floor
 from pathlib import Path
@@ -29,8 +30,9 @@ from ..study.pedagogia import profilo_corso, testo_per_tutor
 from . import codex_runner
 from .claude_runner import ClaudeError, run as claude_run
 from .lecture_notes import _mmss, _transcript_text, existing as notes_existing
-from .llm import LLMResult, run_json
+from .llm import LLMResult, run_json, run_json_content
 from .privacy import check_external_allowed
+from .vision import MAX_PHOTOS_PER_ANSWER, check_data_urls, photo_notice, prepare_images
 
 log = logging.getLogger(__name__)
 KIND = "guided_lesson"
@@ -249,9 +251,23 @@ def _audio_hash(voice: str, text: str) -> str:
     return hashlib.sha256(f"{voice}\x00{text}".encode()).hexdigest()[:16]
 
 
-def narra(lecture_id: int, force: bool = False) -> dict[str, str] | None:
-    """Genera gli mp3 mancanti o cambiati, oppure tutti con force. None se la lezione resta in locale."""
+@dataclass
+class PendingAudio:
+    adir: Path
+    voice: str
+    items: list[tuple[str, str]]
+    manifest: dict[str, str]
+    has_manifest: bool
+    cached: dict[str, str]
+    pending: list[tuple[str, str]]
+    hashes: dict[str, str]
+    keep: dict[str, str]
+
+
+def pending_items(lecture_id: int, force: bool = False) -> PendingAudio | None:
+    """Legge lo stato della voce. Il chiamante può tenere il lock durante lettura e scrittura."""
     from ..media import tts
+
     row = existing(lecture_id)
     if not row:
         raise KeyError(lecture_id)
@@ -259,46 +275,57 @@ def narra(lecture_id: int, force: bool = False) -> dict[str, str] | None:
         folder = db.execute("SELECT folder FROM lectures WHERE id=?", (lecture_id,)).fetchone()[0]
     adir = uni_path(folder) / "guidata"
     manifest_path = adir / "voce.json"
-    with file_lock(LOCAL_DIR / "locks" / f"guided-tts-{lecture_id}.lock", "lezione guidata"):
-        data = json.loads(uni_path(row["json_path"]).read_text(encoding="utf-8"))
-        provider = (data.get("provider") or "").strip().lower()
-        models = [model.strip().lower() for model in (row["model"], data.get("model")) if model]
-        if provider == "local" or not models or any(
-            not model.startswith(("claude", "codex", "sonnet")) for model in models
-        ):
-            log.info("Lezione guidata %s: voce locale non ancora disponibile", lecture_id)
-            return None
-        adir.mkdir(parents=True, exist_ok=True)
-        has_manifest = manifest_path.is_file()
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if has_manifest else {}
-        voice = tts.voice_id()
-        cached = {}
-        pending = []
-        hashes = {}
-        for name, text in _audio_items(data):
-            hashes[name] = _audio_hash(voice, text)
-            if not force and manifest.get(name) == hashes[name] and (adir / name).is_file():
-                cached[name] = hashes[name]
-            else:
-                pending.append((name, text))
+    data = json.loads(uni_path(row["json_path"]).read_text(encoding="utf-8"))
+    provider = (data.get("provider") or "").strip().lower()
+    models = [model.strip().lower() for model in (row["model"], data.get("model")) if model]
+    if provider == "local" or not models or any(
+        not model.startswith(("claude", "codex", "sonnet")) for model in models
+    ):
+        log.info("Lezione guidata %s: voce locale non ancora disponibile", lecture_id)
+        return None
+    has_manifest = manifest_path.is_file()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if has_manifest else {}
+    voice = tts.voice_id()
+    items = _audio_items(data)
+    cached = {}
+    pending = []
+    hashes = {}
+    for name, text in items:
+        hashes[name] = _audio_hash(voice, text)
+        if not force and manifest.get(name) == hashes[name] and (adir / name).is_file():
+            cached[name] = hashes[name]
+        else:
+            pending.append((name, text))
 
-        # Invalida gli hash prima di sostituire i file, anche se il batch viene interrotto. Eccezione (01/12/2026): una clip
-        # con lo stesso testo nella voce edge resta finché non arriva quella nuova, così un calo di rete durante il cambio
-        # di voce non lascia la lezione muta (alle 17:53 del 01/12 nove lezioni erano rimaste senza audio).
-        keep = dict(cached)
-        for name, text in pending:
-            if not force and manifest.get(name) == _audio_hash(tts.VOICE, text) and (adir / name).is_file():
-                keep[name] = manifest[name]
-        if keep != manifest or not has_manifest:
-            _save_manifest(manifest_path, keep)
-        cached = keep
-        if pending:
+    # Una clip Edge con lo stesso testo resta disponibile finché non arriva quella nuova.
+    keep = dict(cached)
+    for name, text in pending:
+        if not force and manifest.get(name) == _audio_hash(tts.VOICE, text) and (adir / name).is_file():
+            keep[name] = manifest[name]
+    return PendingAudio(adir, voice, items, manifest, has_manifest, cached, pending, hashes, keep)
+
+
+def narra(lecture_id: int, force: bool = False) -> dict[str, str] | None:
+    """Genera gli mp3 mancanti o cambiati, oppure tutti con force. None se la lezione resta in locale."""
+    from ..media import tts
+
+    with file_lock(LOCAL_DIR / "locks" / f"guided-tts-{lecture_id}.lock", "lezione guidata"):
+        state = pending_items(lecture_id, force)
+        if state is None:
+            return None
+        state.adir.mkdir(parents=True, exist_ok=True)
+        manifest_path = state.adir / "voce.json"
+        # Invalida gli hash prima di sostituire i file, anche se il batch viene interrotto.
+        cached = state.keep
+        if cached != state.manifest or not state.has_manifest:
+            _save_manifest(manifest_path, cached)
+        if state.pending:
             edge_fallbacks: set[str] = set()
-            written = tts.synthesize_many(pending, adir, edge_fallbacks=edge_fallbacks)
+            written = tts.synthesize_many(state.pending, state.adir, edge_fallbacks=edge_fallbacks)
             if written:
-                for name, text in pending:
+                for name, text in state.pending:
                     if name in written:
-                        cached[name] = _audio_hash(tts.VOICE, text) if name in edge_fallbacks else hashes[name]
+                        cached[name] = _audio_hash(tts.VOICE, text) if name in edge_fallbacks else state.hashes[name]
                 _save_manifest(manifest_path, cached)
         return {name: f"guidata/{name}" for name in cached}
 
@@ -326,6 +353,58 @@ def get(lecture_id: int) -> dict:
     audio = {name: f"guidata/{name}" for name in names if (adir / name).is_file()}
     return {"status": st or "pronta", "lesson": data, "audio": audio, "model": row["model"],
             "created_at": row["created_at"], "estimated_minutes": estimated_minutes(data)}
+
+
+_CHECK_WORK_PROPERTIES = {
+    "esito": {"type": "string", "enum": ["corretto", "parziale", "da_rivedere"]},
+    "feedback_md": {"type": "string"},
+    "errore_principale": {"type": "string"},
+    "prossimo_passo": {"type": "string"},
+}
+CHECK_WORK_SCHEMA = {
+    "type": "object",
+    "properties": _CHECK_WORK_PROPERTIES,
+    "required": list(_CHECK_WORK_PROPERTIES),
+    "additionalProperties": False,
+}
+
+
+def check_quaderno(lecture_id: int, moment_idx: int, images: list[str] | None = None,
+                   text: str | None = None) -> dict:
+    lesson = get(lecture_id)["lesson"]
+    if lesson is None:
+        raise KeyError("Lezione guidata assente.")
+    moments = lesson["momenti"]
+    if not 0 <= moment_idx < len(moments):
+        raise ValueError("Momento della lezione guidata non valido.")
+    text = (text or "").strip()
+    if not images and not text:
+        raise ValueError("Allega lo svolgimento o scrivilo.")
+
+    ready, skipped = [], 0
+    if images:
+        check_data_urls(images)
+        extra = max(0, len(images) - MAX_PHOTOS_PER_ANSWER)
+        ready, skipped = prepare_images(images[:MAX_PHOTOS_PER_ANSWER])
+        skipped += extra
+        if not ready:
+            raise ValueError("Nessuna foto o pagina valida.")
+
+    work = moments[moment_idx]["quaderno"]
+    steps = "\n".join(f"{i}. {step}" for i, step in enumerate(work["passi"], 1))
+    content = [{"type": "text", "text": (
+        f"Consegna\n{work['consegna']}\n\nSoluzione passo per passo\n{steps}\n"
+        f"Risultato\n{work['risultato']}\n\nSvolgimento dello studente\n{text or '(vedi allegati)'}"
+    )}, *ready]
+    res = run_json_content(
+        "Sei il tutor. Valuta lo svolgimento dello studente e accetta metodi equivalenti. "
+        "Indica l'errore principale, se presente, e un prossimo passo concreto. "
+        "Scrivi in italiano, con un feedback di al massimo 6-8 righe chiare.",
+        content, CHECK_WORK_SCHEMA, quality="veloce", kind="exam_answers", require_images=bool(ready),
+    )
+    attached = len(ready) + skipped if skipped else len(images or [])
+    return {**res.data, "provider": res.provider,
+            "foto": photo_notice(attached, len(ready), getattr(res, "images_sent", 0))}
 
 
 # --- coda in background (un lavoro alla volta, dentro il server) -------------------------------------------

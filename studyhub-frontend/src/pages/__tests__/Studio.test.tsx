@@ -382,7 +382,7 @@ describe("Studio: risposte", () => {
     await start()
     await screen.findByText("Esercizio a mano")
     fireEvent.change(screen.getByRole("textbox", { name: "La tua risposta" }), { target: { value: "I miei passaggi" } })
-    click(/Foto del quaderno/)
+    click(/Foto o PDF del quaderno/)
     click("Allega due foto")
     pick("Credo")
     click("Invia le foto per la correzione")

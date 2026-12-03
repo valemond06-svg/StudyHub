@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
-import { ArrowRight, Camera, Check, Flag, Loader2, NotebookPen, RotateCcw, Send, X } from "lucide-react"
+import { ArrowRight, Camera, Check, Flag, Loader2, NotebookPen, RotateCcw, Send, Smartphone, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MathMarkdown, MathInline } from "@/components/ui/math-markdown"
 import { PhotoUpload } from "@/components/camera/PhotoUpload"
+import { getPhotoUploadFiles } from "@/components/camera/photo-files"
 import { describeError } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import {
@@ -25,6 +26,7 @@ import {
 } from "@/lib/study-session"
 
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"]
+const MAX_WORK_PAGES = 4
 
 type Confidence = 1 | 2 | 3
 type Submission = { type: "answer"; payload: AnswerPayload } | { type: "photo"; payload: PhotoPayload }
@@ -89,6 +91,8 @@ export function QuestionCard(props: QuestionCardProps) {
   const [text, setText] = useState("")
   const [photos, setPhotos] = useState<string[]>([])
   const [showPhotos, setShowPhotos] = useState(false)
+  const [phoneRequestKey, setPhoneRequestKey] = useState(0)
+  const [initialFiles, setInitialFiles] = useState<File[] | null>(null)
   const [revealed, setRevealed] = useState<RevealResult | null>(null)
   const [resumedAsRevealed] = useState(Boolean(entry.revealed && !entry.done))
   // Dopo una ricarica in fase "rivelata" la sicurezza arriva dal server; la si chiede solo se non era stata salvata.
@@ -171,7 +175,7 @@ export function QuestionCard(props: QuestionCardProps) {
   // userebbe lo stato vecchio e Invio verrebbe ignorato (visto nella prova dal vivo).
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey || e.metaKey) return
+      if (e.defaultPrevented || e.altKey || e.metaKey || (e.target instanceof Element && e.target.closest('[role="dialog"]'))) return
       if (isTypingTarget(e.target)) {
         if (e.key === "Enter" && e.ctrlKey && stage === "answer") { e.preventDefault(); submitCurrent() }
         return
@@ -209,11 +213,40 @@ export function QuestionCard(props: QuestionCardProps) {
   }, [stage, pending, submitCurrent, onNext, isChoice, isTF, options.length, confidence, doReveal])
 
   const locked = stage !== "answer" || pending
+  const canAttachWhileClosed = !locked && !isChoice && !showPhotos && photos.length < MAX_WORK_PAGES
+  const openWithFiles = useCallback((files: File[]) => {
+    setPhoneRequestKey(0)
+    setInitialFiles(files)
+    setShowPhotos(true)
+  }, [])
+
+  useEffect(() => {
+    if (!canAttachWhileClosed) return
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented) return
+      const files = getPhotoUploadFiles(event.clipboardData?.files)
+      if (!files.length) return
+      event.preventDefault()
+      openWithFiles(files)
+    }
+    window.addEventListener("paste", onPaste)
+    return () => window.removeEventListener("paste", onPaste)
+  }, [canAttachWhileClosed, openWithFiles])
+
   const badge = entry.retry ? "Riprova" : entry.boss ? "Boss finale" : KIND_LABEL[kind] ?? "Domanda"
 
   return (
     <article
       aria-label={`Domanda ${position} di ${total}`}
+      onDragOver={(event) => {
+        if (canAttachWhileClosed && (event.dataTransfer.files.length || event.dataTransfer.types?.includes("Files"))) event.preventDefault()
+      }}
+      onDrop={(event) => {
+        if (!canAttachWhileClosed || !event.dataTransfer.files.length) return
+        event.preventDefault()
+        const files = getPhotoUploadFiles(event.dataTransfer.files)
+        if (files.length) openWithFiles(files)
+      }}
       className={cn(
         "rounded-2xl border bg-white dark:bg-neutral-900 p-4 sm:p-6 shadow-2xs",
         entry.boss ? "border-error-300 dark:border-error-900/60" : "border-neutral-200 dark:border-neutral-800",
@@ -291,14 +324,24 @@ export function QuestionCard(props: QuestionCardProps) {
             className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950 p-3 text-base focus:outline-none focus:ring-2 focus:ring-accent-500"
           />
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={locked} onClick={() => setShowPhotos((v) => !v)} aria-expanded={showPhotos} className="gap-1.5">
-              <Camera className="h-4 w-4" /> Foto del quaderno{photos.length > 0 ? ` (${photos.length})` : ""}
+            <Button type="button" variant="outline" size="sm" disabled={locked} onClick={() => {
+              setInitialFiles(null)
+              setPhoneRequestKey(0)
+              setShowPhotos((value) => !value)
+            }} aria-expanded={showPhotos} className="gap-1.5">
+              <Camera className="h-4 w-4" /> Foto o PDF del quaderno{photos.length > 0 ? ` (${photos.length})` : ""}
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={locked || photos.length >= MAX_WORK_PAGES} onClick={() => {
+              setShowPhotos(true)
+              setPhoneRequestKey((value) => value + 1)
+            }} className="gap-1.5">
+              <Smartphone className="h-4 w-4" /> Scatta dal telefono
             </Button>
           </div>
           {showPhotos && (
             <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 p-3">
-              <PhotoUpload photos={photos} onPhotosChange={setPhotos} maxPhotos={4} label="Foto dello svolgimento" disabled={locked} />
-              <p className="mt-2 text-xs text-neutral-500">Le foto vengono corrette dall'AI solo quando premi "Invia le foto".</p>
+              <PhotoUpload photos={photos} onPhotosChange={setPhotos} maxPhotos={MAX_WORK_PAGES} label="Foto o PDF dello svolgimento" disabled={locked} phoneRequestKey={phoneRequestKey} initialFiles={initialFiles} />
+              <p className="mt-2 text-xs text-neutral-500">Puoi anche incollare o trascinare foto e PDF. Premi «Invia le foto» per far correggere le pagine all'AI.</p>
             </div>
           )}
         </div>
