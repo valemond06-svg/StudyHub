@@ -45,7 +45,11 @@ def course_name(course: dict) -> str:
 
 
 def active_courses(db: Connection) -> dict[int, dict]:
-    return {r["id"]: dict(r) for r in db.execute("SELECT * FROM courses WHERE active=1 AND passed=0 ORDER BY id")}
+    """Solo i corsi da preparare. Le cartelle locali senza corso Moodle (id negativo, es. 1_Anno/Progetti) in stadio
+    «archivio» non hanno esame: prima valevano un intero carico (114 h il 04/12)."""
+    return {r["id"]: dict(r) for r in db.execute(
+        """SELECT * FROM courses WHERE active=1 AND passed=0 AND NOT (id < 0 AND stage = 'archivio')
+           ORDER BY id""")}
 
 
 def _default_cfu(course_id: int) -> tuple[int, bool]:

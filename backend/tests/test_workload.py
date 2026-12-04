@@ -50,6 +50,7 @@ def test_budget_predefiniti_preparazione_e_minimo(db):
     inserisci_corso(db, 10, stage="corrente")
     inserisci_corso(db, 11, active=0)
     inserisci_corso(db, 12, passed=1)
+    inserisci_corso(db, -509770394, nome="Progetti", stage="archivio")  # cartella locale senza esame
     for lid, offset in enumerate((-2, 0, 3, 5), start=1):
         _lesson(db, 25706, lid, offset)
     _declare(db, 10, 4, 100)
