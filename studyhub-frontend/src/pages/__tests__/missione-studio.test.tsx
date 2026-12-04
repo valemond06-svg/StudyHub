@@ -75,6 +75,49 @@ describe("Oggi e piano", () => {
     expect(screen.queryAllByText(/Dai tuoi appunti/)).toHaveLength(1)
   })
 
+  it("segna e toglie un argomento già studiato dal carico per esame", async () => {
+    let manual = false
+    backend((route) => {
+      if (route === "GET /api/plan/workload") {
+        return Response.json({ courses: [algebraWorkload], total_h: algebraWorkload.restante_h })
+      }
+      if (route === "GET /api/courses/7/topics/coverage") {
+        return Response.json([
+          { id: 1, name: "Spazi vettoriali", auto: true, manual: false },
+          { id: 2, name: "Matrici", auto: false, manual },
+        ])
+      }
+      if (route === "PUT /api/topics/2/coverage" || route === "DELETE /api/topics/2/coverage") {
+        manual = route.startsWith("PUT")
+        return new Response(null, { status: 204 })
+      }
+    })
+    mount(<Piano />, "/piano")
+    fireEvent.click(await screen.findByText("Argomenti già studiati"))
+
+    const auto = await screen.findByRole<HTMLInputElement>("checkbox", { name: /Spazi vettoriali.*dai tuoi appunti/ })
+    expect(auto.checked).toBe(true)
+    expect(auto.disabled).toBe(true)
+    const manualTopic = screen.getByRole<HTMLInputElement>("checkbox", { name: "Matrici" })
+    expect(manualTopic.checked).toBe(false)
+
+    fireEvent.click(manualTopic)
+    await waitFor(() => {
+      expect(manualTopic.checked).toBe(true)
+      expect(manualTopic.disabled).toBe(false)
+    })
+
+    fireEvent.click(manualTopic)
+    await waitFor(() => {
+      expect(manualTopic.checked).toBe(false)
+      expect(manualTopic.disabled).toBe(false)
+    })
+    expect(calls.filter(({ route }) => route.includes("/api/topics/2/coverage")).map(({ route }) => route)).toEqual([
+      "PUT /api/topics/2/coverage", "DELETE /api/topics/2/coverage",
+    ])
+    expect(calls.filter(({ route }) => route === "GET /api/plan/workload")).toHaveLength(3)
+  })
+
   it("mostra il carico per esame e salva CFU e preparazione al rilascio del cursore", async () => {
     let course = algebraWorkload
     const url = workloadPut

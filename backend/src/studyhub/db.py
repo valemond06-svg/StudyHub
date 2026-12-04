@@ -23,6 +23,7 @@ SET status = 'annullato', message = 'Duplicato riconciliato durante la migrazion
     finished_at = datetime('now', 'localtime')
 WHERE id IN (SELECT id FROM ranked WHERE position > 1);
 """
+_ADD_TOPIC_COVERAGE_SOURCE = "ALTER TABLE topic_coverage ADD COLUMN source TEXT NOT NULL DEFAULT 'auto';"
 
 MIGRATIONS = [
     """
@@ -584,6 +585,14 @@ MIGRATIONS = [
     );
     CREATE INDEX IF NOT EXISTS topic_coverage_doc ON topic_coverage(doc_id);
     """,
+    f"""
+    {_ADD_TOPIC_COVERAGE_SOURCE}
+    CREATE TABLE IF NOT EXISTS topic_coverage_manual (
+        topic_id INTEGER PRIMARY KEY REFERENCES study_topics(id) ON DELETE CASCADE,
+        covered_on TEXT NOT NULL,
+        note TEXT
+    );
+    """,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.
@@ -665,6 +674,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
                                  lambda text: hashlib.sha256(text.encode()).hexdigest() if text is not None else None)
         if "studyhub_ocr_cached(" in sql:
             conn.create_function("studyhub_ocr_cached", 1, _ocr_cached)
+        if _ADD_TOPIC_COVERAGE_SOURCE in sql and any(
+            column[1] == "source" for column in conn.execute("PRAGMA table_info(topic_coverage)")
+        ):
+            sql = sql.replace(_ADD_TOPIC_COVERAGE_SOURCE, "")
         conn.executescript(f"BEGIN IMMEDIATE;\n{before}{sql}\nPRAGMA user_version = {i};\nCOMMIT;")
 
 

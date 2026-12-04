@@ -242,6 +242,23 @@ def course_coverage(course_id: int):
     return _call(coverage.for_course, course_id)
 
 
+@router.get("/courses/{course_id}/topics/coverage")
+def course_topic_coverage(course_id: Annotated[int, Path(gt=0, le=2**63 - 1)]):
+    return _call(coverage.topics_for_course, course_id)
+
+
+@router.put("/topics/{topic_id}/coverage", status_code=204, dependencies=CSRF)
+def mark_topic_coverage(topic_id: Annotated[int, Path(gt=0, le=2**63 - 1)]):
+    _call(coverage.set_manual, topic_id, True)
+    return Response(status_code=204)
+
+
+@router.delete("/topics/{topic_id}/coverage", status_code=204, dependencies=CSRF)
+def unmark_topic_coverage(topic_id: Annotated[int, Path(gt=0, le=2**63 - 1)]):
+    _call(coverage.set_manual, topic_id, False)
+    return Response(status_code=204)
+
+
 @router.put("/courses/{course_id}/workload", status_code=204, dependencies=CSRF)
 def edit_workload(course_id: Annotated[int, Path(gt=0)], body: WorkloadEdit):
     _call(workload.save, course_id, body.cfu, body.prep_percent)

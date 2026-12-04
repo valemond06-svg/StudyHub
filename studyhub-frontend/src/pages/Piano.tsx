@@ -16,11 +16,52 @@ const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "
 const hours = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 2 })
 const PREP_SAVE_DELAY = 300
 
+function StudiedTopics({ courseId }: { courseId: number }) {
+  const client = useQueryClient()
+  const queryKey = ["study-topic-coverage", courseId]
+  const topics = useQuery({ queryKey, queryFn: () => studyApi.topicCoverage(courseId) })
+  const save = useMutation({
+    mutationFn: ({ id, covered }: { id: number; covered: boolean }) => studyApi.setTopicCoverage(id, covered),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: workloadKey }),
+        client.invalidateQueries({ queryKey: scheduledPlanKey }),
+      ])
+    },
+  })
+
+  return (
+    <div className="mt-2 space-y-2">
+      <StudyError error={topics.error || save.error} />
+      {topics.isPending && <p className={studyMuted}>Caricamento argomenti…</p>}
+      {topics.data?.length === 0 && <p className={studyMuted}>Nessun argomento disponibile.</p>}
+      {topics.data && topics.data.length > 0 && (
+        <ul className="max-h-80 space-y-2 overflow-y-auto rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
+          {topics.data.map((topic) => (
+            <li key={topic.id}>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-current"
+                  checked={topic.auto || topic.manual} disabled={topic.auto || save.isPending}
+                  onChange={(event) => save.mutate({ id: topic.id, covered: event.currentTarget.checked })} />
+                <span className="min-w-0 break-words">
+                  {topic.name}{topic.auto && <span className={studyMuted}> · dai tuoi appunti</span>}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function WorkloadRow({ course }: { course: CourseWorkload }) {
   const client = useQueryClient()
   const notes = course.appunti
   const [cfu, setCfu] = useState<string>()
   const [prep, setPrep] = useState<WorkloadEdit>()
+  const [topicsOpen, setTopicsOpen] = useState(false)
   const pendingPrep = useRef<WorkloadEdit | undefined>(undefined)
   const prepTimer = useRef<number | undefined>(undefined)
   const pointer = useRef<number | null>(null)
@@ -110,6 +151,10 @@ function WorkloadRow({ course }: { course: CourseWorkload }) {
           onBlur={() => { if (pointer.current === null) savePrep() }} />
       </Field>
       <p className="font-medium tabular-nums">{hours.format(course.restante_h)} h restanti</p>
+      <details className="sm:col-span-full" onToggle={(event) => setTopicsOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm underline underline-offset-2">Argomenti già studiati</summary>
+        {topicsOpen && <StudiedTopics courseId={course.course_id} />}
+      </details>
       <StudyError error={save.error} />
     </li>
   )

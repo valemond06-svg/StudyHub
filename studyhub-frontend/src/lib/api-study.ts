@@ -103,6 +103,13 @@ export interface WorkloadEdit {
   prep_percent?: number
 }
 
+export interface TopicCoverage {
+  id: number
+  name: string
+  auto: boolean
+  manual: boolean
+}
+
 export const workloadKey = ["study-workload"] as const
 
 export type BlockKind = "theory" | "exercises" | "simulation" | "fsrs"
@@ -317,6 +324,9 @@ export const studyApi = {
   week: (start?: string, missed_day?: string) => request<PlanWeek>(`/plan/week${query({ start, missed_day })}`),
   workload: () => request<Workload>("/plan/workload"),
   saveWorkload: (courseId: number, body: WorkloadEdit) => request<void>(`/courses/${courseId}/workload`, "PUT", body),
+  topicCoverage: (courseId: number) => request<TopicCoverage[]>(`/courses/${courseId}/topics/coverage`),
+  setTopicCoverage: (topicId: number, covered: boolean) =>
+    request<void>(`/topics/${topicId}/coverage`, covered ? "PUT" : "DELETE"),
   recompute: (missed_day: string, start: string) => request<PlanWeek>("/plan/recompute", "POST", { missed_day, start }),
   scheduled: (start?: string, missed_day?: string) => request<ScheduledPlan>(`/plan/scheduled${query({ start, missed_day })}`),
   markDone: (id: string, minutes?: number) => request<void>("/plan/done", "POST", { id, minutes }),

@@ -1,7 +1,9 @@
 import hashlib
 import json
+import os
 import shutil
 from datetime import date
+from pathlib import Path
 from unittest.mock import Mock, call
 
 import pymupdf
@@ -301,3 +303,143 @@ def test_senza_termini_di_riassunto_la_sola_citazione_non_copre(db, notes_pdf, s
 
     assert coverage.entries(db, 1) == []
     assert "teoria:1:1" in {item["id"] for item in demand.demand(TODAY, days=7)["items"]}
+
+
+def test_taratura_sugli_appunti_del_riferimento(db):
+    local_fixture = os.environ.get("STUDYHUB_COVERAGE_REFERENCE")
+    if not local_fixture:
+        pytest.skip("Il riferimento contiene trascrizioni private e va fornito in locale")
+    fixture = Path(local_fixture)
+    positive = {
+        25713: {921, 26, 27, 25, 1114, 28, 922, 29, 923},
+        25706: {1085, 1075, 1086, 888, 1055, 1060, 918, 1059, 1078, 249},
+        25782: {954, 955, 956},
+        25777: {627, 630, 1028, 1029},
+        24271: {689},
+        25291: set(),
+    }
+    negative = {
+        25713: {23, 1113, 24},
+        25706: {1065, 887, 917, 1047, 253, 1069, 891, 1062, 1081},
+        25782: {957, 638, 699, 671},
+        25777: {626, 462, 466, 629, 535, 533, 161, 1031, 1032},
+        24271: {978, 976, 963, 331},
+    }
+    found = set()
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    assert {int(cid) for cid in data} == positive.keys()
+    for cid, expected in positive.items():
+        course = data[str(cid)]
+        if cid in negative:
+            assert {topic["id"] for topic in course["topics"]} == expected | negative[cid]
+        inserisci_corso(db, cid)
+        for topic in course["topics"]:
+            _topic(db, topic["id"], topic["name"], topic["summary_md"], course_id=cid)
+        for index, pages in enumerate(course["notes"], 1):
+            doc_id = db.execute(
+                "INSERT INTO documents (course_id, path, kind, sha256, n_pages) VALUES (?, ?, 'pdf', ?, ?)",
+                (cid, f"corso{cid}/appunti_personali/{index}.pdf", f"{cid}-{index}", len(pages)),
+            ).lastrowid
+            db.executemany(
+                "INSERT INTO chunks (doc_id, course_id, page, text) VALUES (?, ?, ?, ?)",
+                [(doc_id, cid, page, text) for page, chunks in enumerate(pages, 1) for text in chunks],
+            )
+        coverage.recalculate(db, cid)
+        matches = {entry["topic_id"] for entry in coverage.entries(db, cid)}
+        if cid == 25291:
+            assert not matches
+        found.update(matches)
+
+    reference = set().union(*positive.values())
+    tp = len(found & reference)
+    precision = tp / len(found) if found else 0
+    recall = tp / len(reference)
+    print(f"Precisione {precision:.4f} ({tp}/{len(found)}), richiamo {recall:.4f} ({tp}/{len(reference)})")
+    assert precision >= 0.85
+    assert recall >= 0.6
+    assert 24 not in found
+
+
+def test_prevenzione_dinamica_non_copre_quella_statica(db, notes_pdf):
+    make, _ = notes_pdf
+    inserisci_corso(db)
+    summary = "Allocazione di risorse, richieste e sequenza."
+    _topic(db, 1, "Prevenzione statica del deadlock", summary)
+    _topic(db, 2, "Prevenzione dinamica del deadlock", summary)
+    make("2026-12-04_Stallo.pdf", "Prevenzione dinamica del deadlock: allocazione di risorse, richieste e sequenza.")
+    db.commit()
+    coverage.refresh_course(_course(db))
+    assert {match["topic_id"] for match in coverage.entries(db, 1)} == {2}
+
+
+def test_riscontri_su_piu_pagine_sinonimi_e_latex(db, notes_pdf):
+    make, _ = notes_pdf
+    inserisci_corso(db)
+    _topic(db, 1, "Stallo, banchiere e stati sicuri", "Risorse disponibili, richieste e sequenza.")
+    _topic(db, 2, "Polinomi ortogonali", "Risorse disponibili, richieste e sequenza.")
+    make("2026-12-04_Stallo.pdf", "Deadlock: risorse disponibili. $polinomi ortogonali$",
+         "Banker: safe, richieste e sequenza.")
+    db.commit()
+
+    coverage.refresh_course(_course(db))
+
+    match, = coverage.entries(db, 1)
+    assert (match["topic_id"], match["page"], match["source"]) == (1, 2, "auto")
+
+
+def test_segno_manuale_csrf_ricalcolo_e_carico(client, db, notes_pdf, monkeypatch):
+    from studyhub.api.app import app as api_app
+
+    make, write_cache = notes_pdf
+    inserisci_corso(db)
+    _topic(db, 1, "Serie di Taylor")
+    _topic(db, 2, "Integrali impropri", None)
+    _topic(db, 3, "Argomento nascosto", hidden=1)
+    path = make("2026-12-04_Taylor.pdf", TAYLOR)
+    db.commit()
+    coverage.refresh_course(_course(db))
+
+    send = Mock()
+    monkeypatch.setattr("studyhub.brain_events.send", send)
+    url = "/api/topics/2/coverage"
+    browser = TestClient(api_app)
+    assert browser.put(url).status_code == 401
+    browser.cookies.set("api_token", "test-api-token-12345")
+    assert browser.put(url).status_code == 403
+    assert browser.delete(url).status_code == 403
+    assert client.put("/api/topics/3/coverage").status_code == 404
+    assert client.delete("/api/topics/99/coverage").status_code == 404
+    send.assert_not_called()
+
+    before = demand.demand(TODAY, days=7)
+    assert client.put(url).status_code == 204
+    assert client.put("/api/topics/1/coverage").status_code == 204
+    assert coverage.refresh_course(_course(db))[2] is False
+    assert client.get("/api/courses/1/topics/coverage").json() == [
+        {"id": 2, "name": "Integrali impropri", "auto": False, "manual": True},
+        {"id": 1, "name": "Serie di Taylor", "auto": True, "manual": True},
+    ]
+    assert client.delete("/api/topics/1/coverage").status_code == 204
+    rows = {entry["topic_id"]: entry for entry in coverage.entries(db, 1)}
+    assert rows[1]["source"] == "auto"
+    assert (rows[2]["source"], rows[2]["doc_id"], rows[2]["page"]) == ("manual", None, None)
+
+    marked = demand.demand(TODAY, days=7)
+    assert "teoria:1:2" in {item["id"] for item in before["items"]}
+    assert "teoria:1:2" not in {item["id"] for item in marked["items"]}
+    assert [item for item in marked["items"] if item["kind"] == "esercizi"] == [
+        item for item in before["items"] if item["kind"] == "esercizi"
+    ]
+    assert marked["workload"]["courses"][0]["appunti"] == before["workload"]["courses"][0]["appunti"]
+    assert client.delete(url).status_code == 204
+    restored = demand.demand(TODAY, days=7)
+    assert {key: value for key, value in restored.items() if key != "generated_at"} == {
+        key: value for key, value in before.items() if key != "generated_at"
+    }
+    assert send.call_args_list == [call("studyhub.carico_aggiornato", {"course_id": 1})] * 4
+
+    assert client.put(url).status_code == 204
+    write_cache(path, ("Serie di Taylor citata di passaggio.",))
+    assert coverage.refresh_course(_course(db))[2] is True
+    match, = coverage.entries(db, 1)
+    assert (match["topic_id"], match["source"]) == (2, "manual")

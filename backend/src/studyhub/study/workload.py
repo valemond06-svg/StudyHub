@@ -336,7 +336,7 @@ def _guided_items(lessons: list[dict], topics: list[dict], stage: str, today: da
 
 
 def _allocations(course: dict, exams: list[dict], today: date, remaining: float, initial: float, lessons: list[dict],
-                 topics: list[dict], states: list[dict], done: set[str], notes_topics: set[int]) -> list[WorkItem]:
+                 topics: list[dict], states: list[dict], done: set[str], covered_topics: set[int]) -> list[WorkItem]:
     cid = course["id"]
     exam_day = date.fromisoformat(exams[0]["date"]) if exams else None
     mastery = topic_mastery(states, datetime.combine(exam_day or today, time.min).astimezone())
@@ -363,7 +363,7 @@ def _allocations(course: dict, exams: list[dict], today: date, remaining: float,
     guided_units = sum(item.minutes for item in guided_items) // 5
     theory = _topic_items(
         cid, "teoria", theory_units - guided_units, topics,
-        [t for t in topics if t["id"] not in notes_topics and t["lecture_id"] not in covered
+        [t for t in topics if t["id"] not in covered_topics and t["lecture_id"] not in covered
          and t["mastery"] < 0.5 and t["gap"] > 0], done,
         initial_theory_units - initial_guided_units,
     )
@@ -397,7 +397,9 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         credited_pages = coverage.pages_by_content(notes_docs, prep_day) if prep_day else notes_pages
         notes_minutes = NOTES_MINUTES_PER_PAGE * sum(credited_pages.values())
         credits[cid] += notes_minutes
-        notes_topics = {item["topic_id"] for item in coverage.entries(db, cid)}
+        coverage_entries = coverage.entries(db, cid)
+        covered_topics = {entry["topic_id"] for entry in coverage_entries}
+        notes_topics = {entry["topic_id"] for entry in coverage_entries if entry["source"] == "auto"}
         lessons = [dict(row, day=date.fromisoformat(row["date"][:10]) if row["date"] else None) for row in db.execute(
             """SELECT l.id, l.title, l.date, l.duration, a.id AS guided, a.json_path, a.created_at
                FROM lectures l LEFT JOIN ai_outputs a ON a.id=(
@@ -420,7 +422,7 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         exam = course_exams[0] if course_exams else None
         items = allocations[cid] = _allocations(
             course, course_exams, today, remaining, max(minimum, initial), lessons, topics, states[cid], completed,
-            notes_topics,
+            covered_topics,
         )
         minutes = Counter()
         for item in items:
