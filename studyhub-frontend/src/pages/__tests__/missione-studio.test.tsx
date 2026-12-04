@@ -22,6 +22,7 @@ const algebraWorkload: CourseWorkload = {
   course_id: 7, nome: "Algebra", esame: "2027-01-18", cfu: 6, cfu_confermati: false,
   prep: 35, prep_dichiarata: false, budget_h: 114, crediti_h: 0, restante_h: 74.1,
   ripartizione: { guidate: 20, teoria: 8.44, esercizi: 42.66, simulazioni: 3 },
+  appunti: { documenti: 0, pagine: 0, argomenti_coperti: 0, crediti_h: 0 },
 }
 const workloadPut = "PUT /api/courses/7/workload"
 const defaults: Record<string, unknown> = {
@@ -62,6 +63,18 @@ afterEach(() => {
 })
 
 describe("Oggi e piano", () => {
+  it("mostra sotto il corso il riepilogo degli appunti personali", async () => {
+    const course = { ...algebraWorkload, appunti: { documenti: 2, pagine: 5, argomenti_coperti: 3, crediti_h: 1.67 } }
+    const other = { ...algebraWorkload, course_id: 8, nome: "Fisica" }
+    backend((route) => route === "GET /api/plan/workload"
+      ? Response.json({ courses: [course, other], total_h: 148.2 })
+      : undefined)
+    mount(<Piano />, "/piano")
+    const notes = await screen.findByText("Dai tuoi appunti: 3 argomenti, 5 pagine")
+    expect(notes.closest("li")).toBe(screen.getByText("Algebra").closest("li"))
+    expect(screen.queryAllByText(/Dai tuoi appunti/)).toHaveLength(1)
+  })
+
   it("mostra il carico per esame e salva CFU e preparazione al rilascio del cursore", async () => {
     let course = algebraWorkload
     const url = workloadPut

@@ -30,7 +30,7 @@ from ..ai.prompt import Prompt, is_generated_material
 from ..config import settings
 from ..db import session
 from ..ingest.extract import PDF_LOCK, extract
-from ..paths import uni_path
+from ..paths import is_personal_notes, uni_path
 from . import riprese
 
 BANK_VERSION = "bank-v1"
@@ -200,6 +200,8 @@ def sync_units(course_id: int) -> dict:
         docs = []
         for d in map(dict, db.execute("""SELECT * FROM documents WHERE course_id=? AND duplicate_of IS NULL
                                          AND kind IN ('pdf','md','docx','pptx','text') ORDER BY path""", (course_id,))):
+            if is_personal_notes(d["path"], course["folder"]):
+                continue
             d["day"] = _doc_day(db, d)
             docs.append(d)
     skipped, candidates = [], []

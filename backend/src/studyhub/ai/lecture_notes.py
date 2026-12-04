@@ -21,7 +21,7 @@ import pymupdf
 
 from ..db import session
 from ..ingest.extract import PDF_LOCK, render_page
-from ..paths import rel_to_uni, uni_path
+from ..paths import PERSONAL_NOTES_SQL, rel_to_uni, uni_path
 from .claude_runner import image_block
 from .prompt import Prompt, is_generated_material
 from .llm import run_json_content
@@ -126,8 +126,10 @@ def _lecture_pdf(db, lec: dict) -> dict | None:
     """PDF del corso il cui nome indica questa lezione (es. 'Lezione_AMM_8.pdf' ↔ lezione 8)."""
     if not lec["number"]:
         return None
-    for d in db.execute("SELECT * FROM documents WHERE course_id=? AND kind='pdf' AND duplicate_of IS NULL",
-                        (lec["course_id"],)):
+    for d in db.execute(
+        f"""SELECT * FROM documents d WHERE course_id=? AND kind='pdf' AND duplicate_of IS NULL
+            AND NOT ({PERSONAL_NOTES_SQL})""", (lec["course_id"],),
+    ):
         stem = Path(d["path"]).stem.lower()
         if re.search(r"lez|lecture|lesson", stem):
             nums = re.findall(r"\d+", re.sub(r"20\d\d[-_]?\d\d[-_]?\d\d", "", stem))
@@ -140,9 +142,10 @@ def _syllabus_hint(db, lec: dict) -> Prompt:
     if not lec["number"]:
         return Prompt("")
     rows = db.execute(
-        """SELECT c.text, c.ocr_source FROM chunks c JOIN documents d ON d.id=c.doc_id
-           WHERE c.course_id=? AND (lower(d.title) LIKE '%diario%' OR lower(d.title) LIKE '%programma%'
-                 OR lower(d.title) LIKE '%registro%')""", (lec["course_id"],)).fetchall()
+        f"""SELECT c.text, c.ocr_source FROM chunks c JOIN documents d ON d.id=c.doc_id
+            WHERE c.course_id=? AND NOT ({PERSONAL_NOTES_SQL})
+              AND (lower(d.title) LIKE '%diario%' OR lower(d.title) LIKE '%programma%'
+                   OR lower(d.title) LIKE '%registro%')""", (lec["course_id"],)).fetchall()
     pat = re.compile(rf"Lezione\s+{lec['number']}\b[^\n]*(?:\n(?!\s*Lezione\s+\d)[^\n]*){{0,6}}", re.I)
     for r in rows:
         m = pat.search(r[0])
@@ -167,8 +170,10 @@ def _exam_rules(db, course_id: int) -> Prompt:
                 parts.append(f.read_text(encoding="utf-8").strip())
     # PDF con le regole (Course Info, regole d'esame, promemoria): prima pagine, dove stanno formato e voto.
     for r in db.execute(
-            """SELECT c.text, c.ocr_source FROM chunks c JOIN doc_tags t ON t.doc_id=c.doc_id
-               WHERE c.course_id=? AND t.category='regole_esame' ORDER BY c.doc_id, c.page LIMIT 12""", (course_id,)):
+            f"""SELECT c.text, c.ocr_source FROM chunks c JOIN doc_tags t ON t.doc_id=c.doc_id
+                JOIN documents d ON d.id=c.doc_id
+                WHERE c.course_id=? AND t.category='regole_esame' AND NOT ({PERSONAL_NOTES_SQL})
+                ORDER BY c.doc_id, c.page LIMIT 12""", (course_id,)):
         parts.append(Prompt(r["text"], bool(r["ocr_source"])))
     course = db.execute("SELECT folder FROM courses WHERE id=?", (course_id,)).fetchone()
     avvisi =uni_path(course["folder"]) / "moodle" / "_avvisi.md" if course and course["folder"] else None
@@ -177,9 +182,10 @@ def _exam_rules(db, course_id: int) -> Prompt:
         if lines:
             parts.append("Avvisi del docente sull'esame:\n" + "\n\n".join(lines)[:1200])
     for r in db.execute(
-            """SELECT c.text, c.ocr_source FROM chunks c JOIN documents d ON d.id=c.doc_id
-               WHERE c.course_id=? AND (lower(d.title) LIKE '%diario%' OR lower(d.title) LIKE '%programma%'
-                     OR lower(d.title) LIKE '%registro%') ORDER BY c.page LIMIT 3""", (course_id,)):
+            f"""SELECT c.text, c.ocr_source FROM chunks c JOIN documents d ON d.id=c.doc_id
+                WHERE c.course_id=? AND NOT ({PERSONAL_NOTES_SQL})
+                  AND (lower(d.title) LIKE '%diario%' OR lower(d.title) LIKE '%programma%'
+                       OR lower(d.title) LIKE '%registro%') ORDER BY c.page LIMIT 3""", (course_id,)):
         hits = [ln.strip() for ln in re.split(r"(?<=[.:])\s+|\n", r[0]) if EXAM_LINE.search(ln)]
         if hits:
             parts.append(Prompt("Dal diario/programma: " + " ".join(dict.fromkeys(hits)), bool(r["ocr_source"])))

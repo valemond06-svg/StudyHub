@@ -257,7 +257,8 @@ def test_completamento_di_una_parte_di_un_capitolo_accorpato_a_budget_ridotto():
 def test_migrazione_carico_ripetibile_con_tabella_e_dati_presenti(db):
     inserisci_corso(db)
     _declare(db, 1, 6, 80)
-    db.execute(f"PRAGMA user_version = {len(MIGRATIONS) - 1}")
+    version = next(index for index, sql in enumerate(MIGRATIONS) if "CREATE TABLE IF NOT EXISTS course_workload" in sql)
+    db.execute(f"PRAGMA user_version = {version}")
     db.commit()
 
     _migrate(db)

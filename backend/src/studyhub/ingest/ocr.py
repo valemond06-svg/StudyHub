@@ -16,7 +16,7 @@ from ..ai.privacy import scope
 from ..ai.vision import MAX_SIDE
 from ..config import LOCAL_DIR
 from ..db import session
-from ..paths import uni_path
+from ..paths import PERSONAL_NOTES_SQL, is_personal_notes, uni_path
 from .chunking import chunk_pages
 from .extract import PDF_LOCK, Page
 
@@ -68,11 +68,11 @@ def cached_pages(sha256: str | None) -> list[str] | None:
 def pending() -> list[dict]:
     with session() as db:
         rows = [dict(r) for r in db.execute(
-            """SELECT d.id, d.course_id, d.path, d.title, d.sha256, d.n_pages FROM documents d
-               JOIN courses c ON c.id=d.course_id
-               WHERE d.kind='pdf' AND d.duplicate_of IS NULL AND c.stage IN ('corrente','arretrato','futuro')
-                 AND COALESCE(d.n_pages,0) BETWEEN 1 AND ?
-               ORDER BY c.stage='corrente' DESC, d.course_id, d.path""", (MAX_DOC_PAGES,))]
+            f"""SELECT d.id, d.course_id, d.path, d.title, d.sha256, d.n_pages FROM documents d
+                JOIN courses c ON c.id=d.course_id
+                WHERE d.kind='pdf' AND d.duplicate_of IS NULL AND c.stage IN ('corrente','arretrato','futuro')
+                  AND COALESCE(d.n_pages,0) BETWEEN 1 AND ? AND NOT ({PERSONAL_NOTES_SQL})
+                ORDER BY c.stage='corrente' DESC, d.course_id, d.path""", (MAX_DOC_PAGES,))]
     return [d for d in rows if not cache_path(d["sha256"]).exists() and needs_ocr(d)]
 
 
@@ -98,6 +98,10 @@ def process_doc(d: dict) -> int | None:
     """OCR del documento (salvo cache con lo stesso sha256) e sostituzione dei suoi chunk. Ritorna i chunk nuovi.
     Ritorna None quando manca un modello locale con vista."""
     from .indexer import replace_chunks
+    with session() as db:
+        course = db.execute("SELECT folder FROM courses WHERE id=?", (d["course_id"],)).fetchone()
+    if course and is_personal_notes(d["path"], course["folder"]):
+        return 0  # gli appunti personali vengono indicizzati dalla cache, senza un nuovo OCR
     if cached_pages(d["sha256"]) is None:
         try:
             pages = _transcribe(uni_path(d["path"]), d["n_pages"])

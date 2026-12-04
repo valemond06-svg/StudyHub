@@ -8,8 +8,18 @@ from pathlib import Path
 from .config import settings
 
 COURSE_SUBDIRS = ("moodle", "lezioni", "appelli", "libri_e_appunti", "studio_ai")
+PERSONAL_NOTES_DIR = "appunti_personali"
+_PERSONAL_NOTES_SUFFIX = f"/{PERSONAL_NOTES_DIR}/"
+# Filtro per query con documents AS d, anche per documenti senza corso.
+PERSONAL_NOTES_SQL = f"""COALESCE(instr(lower(d.path), (
+    SELECT lower(rtrim(folder, '/') || '{_PERSONAL_NOTES_SUFFIX}') FROM courses WHERE id=d.course_id
+)), 0) = 1"""
 _INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
+def is_personal_notes(path: str, course_folder: str | None) -> bool:
+    return bool(course_folder and path.lower().startswith(course_folder.rstrip("/").lower() + _PERSONAL_NOTES_SUFFIX))
 
 
 def safe_name(name: str, max_len: int = 80) -> str:

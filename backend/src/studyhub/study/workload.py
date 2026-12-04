@@ -15,6 +15,7 @@ from .. import brain_events
 from ..ai import guided
 from ..db import session
 from ..paths import uni_path
+from . import coverage
 from .exam import calendar
 from .mastery import item_states, topic_mastery
 
@@ -24,6 +25,7 @@ COURSE_NAMES = {
 }
 PLAN_KINDS = {"teoria", "esercizi", "simulazione", "ripasso"}
 BREAKDOWN = {"guidata": "guidate", "teoria": "teoria", "esercizi": "esercizi", "simulazione": "simulazioni"}
+NOTES_MINUTES_PER_PAGE = 20
 
 
 @dataclass(frozen=True)
@@ -334,7 +336,7 @@ def _guided_items(lessons: list[dict], topics: list[dict], stage: str, today: da
 
 
 def _allocations(course: dict, exams: list[dict], today: date, remaining: float, initial: float, lessons: list[dict],
-                 topics: list[dict], states: list[dict], done: set[str]) -> list[WorkItem]:
+                 topics: list[dict], states: list[dict], done: set[str], notes_topics: set[int]) -> list[WorkItem]:
     cid = course["id"]
     exam_day = date.fromisoformat(exams[0]["date"]) if exams else None
     mastery = topic_mastery(states, datetime.combine(exam_day or today, time.min).astimezone())
@@ -361,7 +363,8 @@ def _allocations(course: dict, exams: list[dict], today: date, remaining: float,
     guided_units = sum(item.minutes for item in guided_items) // 5
     theory = _topic_items(
         cid, "teoria", theory_units - guided_units, topics,
-        [t for t in topics if t["lecture_id"] not in covered and t["mastery"] < 0.5 and t["gap"] > 0], done,
+        [t for t in topics if t["id"] not in notes_topics and t["lecture_id"] not in covered
+         and t["mastery"] < 0.5 and t["gap"] > 0], done,
         initial_theory_units - initial_guided_units,
     )
     exercises = _topic_items(
@@ -388,6 +391,13 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         cfu, confirmed = (declaration["cfu"], bool(declaration["cfu_confirmed"])) if declaration else _default_cfu(cid)
         prep = declaration["prep_percent"] if declaration else None
         declared = prep is not None
+        prep_day = date.fromisoformat(declaration["prep_updated_at"][:10]) if declared and declaration["prep_updated_at"] else None
+        notes_docs = coverage.documents(db, cid)
+        notes_pages = coverage.pages_by_content(notes_docs)
+        credited_pages = coverage.pages_by_content(notes_docs, prep_day) if prep_day else notes_pages
+        notes_minutes = NOTES_MINUTES_PER_PAGE * sum(credited_pages.values())
+        credits[cid] += notes_minutes
+        notes_topics = {item["topic_id"] for item in coverage.entries(db, cid)}
         lessons = [dict(row, day=date.fromisoformat(row["date"][:10]) if row["date"] else None) for row in db.execute(
             """SELECT l.id, l.title, l.date, l.duration, a.id AS guided, a.json_path, a.created_at
                FROM lectures l LEFT JOIN ai_outputs a ON a.id=(
@@ -410,6 +420,7 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         exam = course_exams[0] if course_exams else None
         items = allocations[cid] = _allocations(
             course, course_exams, today, remaining, max(minimum, initial), lessons, topics, states[cid], completed,
+            notes_topics,
         )
         minutes = Counter()
         for item in items:
@@ -420,6 +431,8 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
             "cfu": cfu, "cfu_confermati": confirmed, "prep": round(prep, 2), "prep_dichiarata": declared,
             "budget_h": budget / 60, "crediti_h": round(credits[cid] / 60, 2), "restante_h": round(remaining / 60, 2),
             "ripartizione": {label: round(minutes[kind] / 60, 2) for kind, label in BREAKDOWN.items()},
+            "appunti": {"documenti": len(notes_pages), "pagine": sum(notes_pages.values()),
+                        "argomenti_coperti": len(notes_topics), "crediti_h": round(notes_minutes / 60, 2)},
         })
     return {"courses": results, "total_h": round(total / 60, 2)}, allocations
 

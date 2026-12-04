@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .. import system_status
-from ..study import demand, flashcards, focus, notes, plan_progress, planner, scheduled, workload
+from ..study import coverage, demand, flashcards, focus, notes, plan_progress, planner, scheduled, workload
 from .auth import get_current_token
 from .csrf import csrf_protect
 
@@ -235,6 +235,11 @@ def plan_demand(days: Annotated[int, Query(ge=1, le=366)] = 70):
 @router.get("/plan/workload")
 def plan_workload():
     return workload.summary(date.today())
+
+
+@router.get("/courses/{course_id}/coverage")
+def course_coverage(course_id: int):
+    return _call(coverage.for_course, course_id)
 
 
 @router.put("/courses/{course_id}/workload", status_code=204, dependencies=CSRF)

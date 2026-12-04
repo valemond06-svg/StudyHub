@@ -573,6 +573,17 @@ MIGRATIONS = [
         prep_updated_at TEXT
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS topic_coverage (
+        topic_id INTEGER NOT NULL REFERENCES study_topics(id) ON DELETE CASCADE,
+        doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        score REAL NOT NULL,
+        page INTEGER,
+        covered_on TEXT,
+        PRIMARY KEY (topic_id, doc_id)
+    );
+    CREATE INDEX IF NOT EXISTS topic_coverage_doc ON topic_coverage(doc_id);
+    """,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.

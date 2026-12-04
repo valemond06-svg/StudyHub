@@ -32,10 +32,10 @@ def _clean(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def split_text(text: str, target: int = TARGET, overlap: int = OVERLAP) -> list[str]:
+def split_text(text: str, target: int = TARGET, overlap: int = OVERLAP, *, min_chars: int = MIN_CHARS) -> list[str]:
     text = _clean(text)
     if len(text) <= target * 1.3:
-        return [text] if len(text) >= MIN_CHARS else []
+        return [text] if len(text) >= min_chars else []
     paras = [p.strip() for p in re.split(r"\n\s*\n|\n(?=[A-Z0-9•\-–])", text) if p.strip()]
     out, cur = [], ""
     for p in paras:
@@ -54,16 +54,16 @@ def split_text(text: str, target: int = TARGET, overlap: int = OVERLAP) -> list[
             cur = f"{cur}\n{p}" if cur else p
     if cur:
         out.append(cur)
-    return [c for c in out if len(c) >= MIN_CHARS]
+    return [c for c in out if len(c) >= min_chars]
 
 
-def chunk_pages(pages, title: str) -> list[Chunk]:
+def chunk_pages(pages, title: str, *, min_chars: int = MIN_CHARS) -> list[Chunk]:
     chunks = []
     for p in pages:
         if not p.text.strip():
             continue
         first = next((ln.strip() for ln in p.text.splitlines() if len(ln.strip()) > 3), "")[:90]
-        for piece in split_text(p.text):
+        for piece in split_text(p.text, min_chars=min_chars):
             chunks.append(Chunk(piece, f"{title} · p. {p.number} · {first}", page=p.number))
     return chunks
 

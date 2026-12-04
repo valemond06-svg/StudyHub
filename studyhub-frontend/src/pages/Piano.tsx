@@ -18,6 +18,7 @@ const PREP_SAVE_DELAY = 300
 
 function WorkloadRow({ course }: { course: CourseWorkload }) {
   const client = useQueryClient()
+  const notes = course.appunti
   const [cfu, setCfu] = useState<string>()
   const [prep, setPrep] = useState<WorkloadEdit>()
   const pendingPrep = useRef<WorkloadEdit | undefined>(undefined)
@@ -76,6 +77,7 @@ function WorkloadRow({ course }: { course: CourseWorkload }) {
       <div>
         <p className="font-medium">{course.nome}</p>
         <p className={studyMuted}>{course.esame ? formatStudyDate(course.esame) : "Appello da fissare"}</p>
+        {notes?.documenti > 0 && <p className={studyMuted}>Dai tuoi appunti: {notes.argomenti_coperti} {notes.argomenti_coperti === 1 ? "argomento" : "argomenti"}, {notes.pagine} {notes.pagine === 1 ? "pagina" : "pagine"}</p>}
       </div>
       <div className="flex items-end gap-2">
         <Field name={course.cfu_confermati ? "CFU" : "CFU stimati"}>

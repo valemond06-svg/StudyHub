@@ -203,6 +203,47 @@ def index(
 
 
 @app.command()
+def appunti(course: str = typer.Argument(None, help="id o parte del nome; vuoto = corsi con appunti personali")):
+    """Indicizza gli appunti personali dalla cache OCR e aggiorna la copertura degli argomenti."""
+    from . import brain_events
+    from .ingest.indexer import register_local_courses
+    from .paths import PERSONAL_NOTES_DIR, PERSONAL_NOTES_SQL, uni_path
+    from .study.coverage import refresh_course
+
+    register_local_courses()
+    with session() as db:
+        rows = [dict(row) for row in db.execute("SELECT * FROM courses WHERE folder IS NOT NULL ORDER BY folder")]
+        indexed = {row[0] for row in db.execute(
+            f"SELECT DISTINCT course_id FROM documents d WHERE kind='pdf' AND {PERSONAL_NOTES_SQL}",
+        )}
+    if course:
+        query = course.casefold()
+        targets = [row for row in rows if str(row["id"]) == course] or [
+            row for row in rows if query in row["fullname"].casefold() or query in (row["shortname"] or "").casefold()
+        ]
+    else:
+        targets = [row for row in rows
+                   if row["id"] in indexed or (uni_path(row["folder"]) / PERSONAL_NOTES_DIR).is_dir()]
+    if not targets:
+        console.print("[yellow]Nessun corso corrispondente.[/]")
+        if course:
+            raise typer.Exit(1)
+    failed = False
+    for row in targets:
+        report, errors, changed = refresh_course(row)
+        names = ", ".join(report["argomenti"]) or "nessuno"
+        console.print(Text(f"{row['fullname']} · Documenti {report['documenti']} · Pagine {report['pagine']} · "
+                           f"Argomenti coperti {len(report['argomenti'])} ({names})"))
+        for error in errors:
+            console.print(Text(error, style="red"))
+        failed |= bool(errors)
+        if changed:
+            brain_events.send("studyhub.carico_aggiornato", {"course_id": row["id"]})
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
 def search(query: str, course: str = typer.Option(None, help="limita a un corso"), limit: int = 10):
     """Ricerca ibrida (parole + significato) in tutto il materiale."""
     from .search import search as do_search

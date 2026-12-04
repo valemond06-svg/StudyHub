@@ -90,6 +90,7 @@ export interface CourseWorkload {
   crediti_h: number
   restante_h: number
   ripartizione: { guidate: number; teoria: number; esercizi: number; simulazioni: number }
+  appunti: { documenti: number; pagine: number; argomenti_coperti: number; crediti_h: number }
 }
 
 export interface Workload {
