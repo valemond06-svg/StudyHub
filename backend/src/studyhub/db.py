@@ -24,6 +24,9 @@ SET status = 'annullato', message = 'Duplicato riconciliato durante la migrazion
 WHERE id IN (SELECT id FROM ranked WHERE position > 1);
 """
 _ADD_TOPIC_COVERAGE_SOURCE = "ALTER TABLE topic_coverage ADD COLUMN source TEXT NOT NULL DEFAULT 'auto';"
+_ADD_STUDY_TOPIC_MERGED_INTO = (
+    "ALTER TABLE study_topics ADD COLUMN merged_into INTEGER REFERENCES study_topics(id) ON DELETE SET NULL;"
+)
 
 MIGRATIONS = [
     """
@@ -593,6 +596,38 @@ MIGRATIONS = [
         note TEXT
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS diagnostic_runs (
+        id INTEGER PRIMARY KEY,
+        course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        topics TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        result TEXT,
+        preparation_applied INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS diagnostic_course_open ON diagnostic_runs(course_id) WHERE finished_at IS NULL;
+    CREATE INDEX IF NOT EXISTS diagnostic_course_history ON diagnostic_runs(course_id, id DESC);
+    CREATE TABLE IF NOT EXISTS diagnostic_answers (
+        run_id INTEGER NOT NULL REFERENCES diagnostic_runs(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        item_id INTEGER NOT NULL,
+        topic_id INTEGER NOT NULL,
+        difficulty INTEGER NOT NULL,
+        guess REAL,
+        score REAL NOT NULL,
+        fingerprint TEXT NOT NULL,
+        feedback TEXT,
+        PRIMARY KEY (run_id, position),
+        UNIQUE (run_id, item_id)
+    );
+    CREATE TABLE IF NOT EXISTS topic_coverage_test (
+        topic_id INTEGER PRIMARY KEY REFERENCES study_topics(id) ON DELETE CASCADE,
+        covered_on TEXT NOT NULL,
+        score REAL NOT NULL
+    );
+    """,
+    _ADD_STUDY_TOPIC_MERGED_INTO,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.
@@ -678,6 +713,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
             column[1] == "source" for column in conn.execute("PRAGMA table_info(topic_coverage)")
         ):
             sql = sql.replace(_ADD_TOPIC_COVERAGE_SOURCE, "")
+        if _ADD_STUDY_TOPIC_MERGED_INTO in sql and any(
+            column[1] == "merged_into" for column in conn.execute("PRAGMA table_info(study_topics)")
+        ):
+            sql = sql.replace(_ADD_STUDY_TOPIC_MERGED_INTO, "")
         conn.executescript(f"BEGIN IMMEDIATE;\n{before}{sql}\nPRAGMA user_version = {i};\nCOMMIT;")
 
 

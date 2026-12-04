@@ -11,6 +11,7 @@ import { FocusWidget } from "@/components/study/FocusWidget"
 import { SystemStatusPanel } from "@/components/study/SystemStatusPanel"
 import { LecturePanel } from "@/components/study/LecturePanel"
 import { FlashcardPage } from "@/pages/Flashcard"
+import { Diagnostico } from "@/pages/Diagnostico"
 import { Impara } from "@/pages/Impara"
 import { Piano } from "@/pages/Piano"
 import { Quaderno } from "@/pages/Quaderno"
@@ -72,6 +73,8 @@ describe("Oggi e piano", () => {
     mount(<Piano />, "/piano")
     const notes = await screen.findByText("Dai tuoi appunti: 3 argomenti, 5 pagine")
     expect(notes.closest("li")).toBe(screen.getByText("Algebra").closest("li"))
+    expect(screen.getAllByRole("link", { name: "Test di livello" }).map((link) => link.getAttribute("href")))
+      .toEqual(["/test-di-livello/7", "/test-di-livello/8"])
     expect(screen.queryAllByText(/Dai tuoi appunti/)).toHaveLength(1)
   })
 
@@ -285,6 +288,43 @@ describe("Oggi e piano", () => {
     const edit = { route: "PUT /api/exams/3", body: { course_id: 7, date: "2026-12-02", kind: "orale", note: null } }
     expect(calls.filter(({ route }) => route.includes("/api/exams"))).toEqual([edit, edit])
   })
+})
+
+it("riprende il test, registra un non lo so e applica la preparazione solo su conferma", async () => {
+  const first = {
+    id: 33, course_id: 7, course_name: "Algebra", position: 0, closed_answered: 0, max_questions: 30,
+    question: { id: 15, kind: "vero_falso", prompt_md: "È una matrice quadrata?", options: ["Falso", "Vero"] },
+    can_finish: false, result: null, preparation_applied: false,
+  }
+  const answered = { ...first, position: 1, closed_answered: 1, question: null, can_finish: true }
+  const finished = { ...answered, can_finish: false, result: {
+    percent: 45, low: 25, high: 65, measured: 1, total: 1, exercises: [],
+    chapters: [{ name: "Matrici", percent: 45, low: 25, high: 65,
+      topics: [{ id: 16, name: "Matrice identità", status: "studiare", percent: 45 }] }],
+  } }
+  let state: unknown = first
+  backend((route, body) => {
+    if (route === "GET /api/diagnostic/33/next") return Response.json(state)
+    if (route === "POST /api/diagnostic/33/answer") {
+      state = answered
+      return Response.json({ score: 0, feedback_md: null })
+    }
+    if (route === "POST /api/diagnostic/33/finish") {
+      state = { ...finished, preparation_applied: (body as { apply_preparation: boolean }).apply_preparation }
+      return Response.json(state)
+    }
+  })
+  mount(<Routes><Route path="/test-di-livello/:courseId" element={<Diagnostico />} /></Routes>, "/test-di-livello/7?run=33")
+  fireEvent.click(await screen.findByRole("button", { name: "Non lo so" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Vedi il risultato" }))
+  expect(calls.find((call) => call.route.endsWith("/answer"))?.body).toEqual({ item_id: 15, position: 0, unknown: true })
+  expect(await screen.findByText("Da studiare · 45%")).toBeTruthy()
+  expect(screen.getByRole("link", { name: "Impara" }).getAttribute("href")).toBe("/impara/16")
+  expect(screen.getByRole("link", { name: "Studio" }).getAttribute("href")).toBe("/studio/7?topic=16")
+  expect(calls.filter((call) => call.route.endsWith("/finish")).map((call) => call.body))
+    .toEqual([{ apply_preparation: false }])
+  fireEvent.click(screen.getByRole("button", { name: "Imposta «Già preparato» al 45%" }))
+  expect(await screen.findByText("Preparazione aggiornata nel Piano.")).toBeTruthy()
 })
 
 describe("Quaderno e flashcard", () => {

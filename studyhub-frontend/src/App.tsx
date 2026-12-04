@@ -18,6 +18,7 @@ const SimulazioneRunner = lazy(() => import("@/pages/SimulazioneRunner").then((m
 const Lab = lazy(() => import("@/pages/Lab").then((m) => ({ default: m.Lab })))
 const Impostazioni = lazy(() => import("@/pages/Impostazioni").then((m) => ({ default: m.Impostazioni })))
 const Piano = lazy(() => import("@/pages/Piano").then((m) => ({ default: m.Piano })))
+const Diagnostico = lazy(() => import("@/pages/Diagnostico").then((m) => ({ default: m.Diagnostico })))
 const Quaderno = lazy(() => import("@/pages/Quaderno").then((m) => ({ default: m.Quaderno })))
 const FlashcardPage = lazy(() => import("@/pages/Flashcard").then((m) => ({ default: m.FlashcardPage })))
 const Guidata = lazy(() => import("@/pages/Guidata").then((m) => ({ default: m.Guidata })))
@@ -180,6 +181,9 @@ function App() {
               } />
               <Route path="/piano" element={
                 <Suspense fallback={<Loading />}><Piano /></Suspense>
+              } />
+              <Route path="/test-di-livello/:courseId" element={
+                <Suspense fallback={<Loading />}><Diagnostico /></Suspense>
               } />
               <Route path="/quaderno" element={
                 <Suspense fallback={<Loading />}><Quaderno /></Suspense>

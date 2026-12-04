@@ -416,8 +416,8 @@ def test_segno_manuale_csrf_ricalcolo_e_carico(client, db, notes_pdf, monkeypatc
     assert client.put("/api/topics/1/coverage").status_code == 204
     assert coverage.refresh_course(_course(db))[2] is False
     assert client.get("/api/courses/1/topics/coverage").json() == [
-        {"id": 2, "name": "Integrali impropri", "auto": False, "manual": True},
-        {"id": 1, "name": "Serie di Taylor", "auto": True, "manual": True},
+        {"id": 2, "name": "Integrali impropri", "auto": False, "manual": True, "test": False},
+        {"id": 1, "name": "Serie di Taylor", "auto": True, "manual": True, "test": False},
     ]
     assert client.delete("/api/topics/1/coverage").status_code == 204
     rows = {entry["topic_id"]: entry for entry in coverage.entries(db, 1)}

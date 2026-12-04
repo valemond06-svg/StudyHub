@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { useLocation } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { api } from "@/lib/api"
@@ -42,10 +42,11 @@ function StudiedTopics({ courseId }: { courseId: number }) {
             <li key={topic.id}>
               <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-current"
-                  checked={topic.auto || topic.manual} disabled={topic.auto || save.isPending}
+                  checked={topic.auto || topic.manual || Boolean(topic.test)} disabled={topic.auto || topic.test || save.isPending}
                   onChange={(event) => save.mutate({ id: topic.id, covered: event.currentTarget.checked })} />
                 <span className="min-w-0 break-words">
                   {topic.name}{topic.auto && <span className={studyMuted}> · dai tuoi appunti</span>}
+                  {topic.test && <span className={studyMuted}> · dal test di livello</span>}
                 </span>
               </label>
             </li>
@@ -131,7 +132,8 @@ function WorkloadRow({ course }: { course: CourseWorkload }) {
       </div>
       <Field name={`Già preparato · ${hours.format(prep?.prep_percent ?? course.prep)}%${course.prep_dichiarata ? "" : " (stimato)"}`}>
         <input aria-label={`Già preparato · ${course.nome}`} className="w-full accent-current" type="range"
-          min={0} max={100} step={5} value={prep?.prep_percent ?? course.prep}
+          min={0} max={100} step={course.prep_dichiarata && course.prep % 5 !== 0 ? 1 : 5}
+          value={prep?.prep_percent ?? course.prep}
           onChange={(event) => {
             const body = { prep_percent: event.currentTarget.valueAsNumber }
             pendingPrep.current = body
@@ -155,6 +157,9 @@ function WorkloadRow({ course }: { course: CourseWorkload }) {
         <summary className="cursor-pointer text-sm underline underline-offset-2">Argomenti già studiati</summary>
         {topicsOpen && <StudiedTopics courseId={course.course_id} />}
       </details>
+      <Button asChild size="sm" variant="outline" className="w-fit sm:col-span-full">
+        <Link to={`/test-di-livello/${course.course_id}`}>Test di livello</Link>
+      </Button>
       <StudyError error={save.error} />
     </li>
   )

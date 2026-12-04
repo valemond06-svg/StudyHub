@@ -108,6 +108,53 @@ export interface TopicCoverage {
   name: string
   auto: boolean
   manual: boolean
+  test: boolean
+}
+
+export interface DiagnosticAnswer {
+  position: number
+  item_id: number
+  choice?: number
+  unknown?: boolean
+  confidence?: number
+  text?: string
+  images?: string[]
+}
+
+export interface DiagnosticGrade {
+  score: number
+  feedback_md: string | null
+}
+
+export type DiagnosticStatus = "padroneggiato" | "ripassare" | "studiare" | "non_misurato"
+
+interface DiagnosticEstimate {
+  percent: number
+  low: number
+  high: number
+}
+
+export interface DiagnosticResult extends DiagnosticEstimate {
+  measured: number
+  total: number
+  chapters: (DiagnosticEstimate & {
+    name: string
+    topics: { id: number; name: string; percent: number; status: DiagnosticStatus }[]
+  })[]
+  exercises: DiagnosticGrade[]
+}
+
+export interface DiagnosticRun {
+  id: number
+  course_id: number
+  course_name: string
+  position: number
+  closed_answered: number
+  max_questions: number
+  question: { id: number; kind: "multipla" | "vero_falso" | "esercizio"; prompt_md: string; options: string[] | null } | null
+  can_finish: boolean
+  result: DiagnosticResult | null
+  preparation_applied: boolean
 }
 
 export const workloadKey = ["study-workload"] as const
@@ -327,6 +374,13 @@ export const studyApi = {
   topicCoverage: (courseId: number) => request<TopicCoverage[]>(`/courses/${courseId}/topics/coverage`),
   setTopicCoverage: (topicId: number, covered: boolean) =>
     request<void>(`/topics/${topicId}/coverage`, covered ? "PUT" : "DELETE"),
+  startDiagnostic: (courseId: number, restart = false) =>
+    request<DiagnosticRun>(`/diagnostic/${courseId}/start`, "POST", { restart }),
+  diagnosticNext: (runId: number) => request<DiagnosticRun>(`/diagnostic/${runId}/next`),
+  answerDiagnostic: (runId: number, answer: DiagnosticAnswer) =>
+    request<DiagnosticGrade>(`/diagnostic/${runId}/answer`, "POST", answer),
+  finishDiagnostic: (runId: number, applyPreparation = false) =>
+    request<DiagnosticRun>(`/diagnostic/${runId}/finish`, "POST", { apply_preparation: applyPreparation }),
   recompute: (missed_day: string, start: string) => request<PlanWeek>("/plan/recompute", "POST", { missed_day, start }),
   scheduled: (start?: string, missed_day?: string) => request<ScheduledPlan>(`/plan/scheduled${query({ start, missed_day })}`),
   markDone: (id: string, minutes?: number) => request<void>("/plan/done", "POST", { id, minutes }),

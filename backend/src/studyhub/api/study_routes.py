@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .. import system_status
-from ..study import coverage, demand, flashcards, focus, notes, plan_progress, planner, scheduled, workload
+from ..ai.claude_runner import ClaudeError, RateLimited
+from ..ai.vision import MAX_PHOTOS_PER_ANSWER
+from ..study import coverage, demand, diagnostic, flashcards, focus, notes, plan_progress, planner, scheduled, workload
 from .auth import get_current_token
 from .csrf import csrf_protect
 
@@ -115,13 +117,38 @@ class WorkloadEdit(StrictBody):
         return self
 
 
+DiagnosticId = Annotated[int, Path(gt=0, le=2**63 - 1)]
+
+
+class DiagnosticStart(StrictBody):
+    restart: bool = False
+
+
+class DiagnosticAnswer(StrictBody):
+    item_id: int = Field(gt=0, le=2**63 - 1, strict=True)
+    position: int = Field(ge=0, le=31, strict=True)
+    choice: int | None = Field(default=None, ge=0, strict=True)
+    unknown: bool = False
+    confidence: int | None = Field(default=None, ge=1, le=3, strict=True)
+    text: str | None = Field(default=None, max_length=100_000)
+    images: list[str] | None = Field(default=None, max_length=MAX_PHOTOS_PER_ANSWER)
+
+
+class DiagnosticFinish(StrictBody):
+    apply_preparation: bool = False
+
+
 def _call(operation, *args):
     try:
         return operation(*args)
     except LookupError as error:
         raise HTTPException(404, str(error)) from error
-    except focus.FocusAlreadyRunning as error:
+    except (focus.FocusAlreadyRunning, diagnostic.DiagnosticConflict) as error:
         raise HTTPException(409, str(error)) from error
+    except RateLimited as error:
+        raise HTTPException(429, str(error)) from error
+    except ClaudeError as error:
+        raise HTTPException(502, str(error)) from error
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
 
@@ -263,6 +290,26 @@ def unmark_topic_coverage(topic_id: Annotated[int, Path(gt=0, le=2**63 - 1)]):
 def edit_workload(course_id: Annotated[int, Path(gt=0)], body: WorkloadEdit):
     _call(workload.save, course_id, body.cfu, body.prep_percent)
     return Response(status_code=204)
+
+
+@router.post("/diagnostic/{course_id}/start", dependencies=CSRF)
+def start_diagnostic(course_id: DiagnosticId, body: DiagnosticStart | None = None):
+    return _call(diagnostic.start, course_id, body.restart if body else False)
+
+
+@router.get("/diagnostic/{id}/next")
+def next_diagnostic(id: DiagnosticId):
+    return _call(diagnostic.next_question, id)
+
+
+@router.post("/diagnostic/{id}/answer", dependencies=CSRF)
+def answer_diagnostic(id: DiagnosticId, body: DiagnosticAnswer):
+    return _call(diagnostic.answer, id, body.model_dump())
+
+
+@router.post("/diagnostic/{id}/finish", dependencies=CSRF)
+def finish_diagnostic(id: DiagnosticId, body: DiagnosticFinish | None = None):
+    return _call(diagnostic.finish, id, body.apply_preparation if body else False)
 
 
 @router.get("/plan/scheduled")

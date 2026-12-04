@@ -287,6 +287,21 @@ def _rating(score: float, confidence: int | None) -> Rating:
     return Rating.Good
 
 
+def record_attempt(db, it: dict, score: float, confidence: int | None, given: str | None,
+                   feedback: str | None, graded_by: str, *, session_id: int | None = None,
+                   seconds: float | None = None, review_seconds: float | None = None) -> tuple[int, str]:
+    fsrs = it["fsrs"]
+    card, _ = scheduler.review_card(Card.from_json(fsrs) if fsrs else Card(), _rating(score, confidence))
+    next_due = _iso(card.due)
+    db.execute("UPDATE study_items SET fsrs=?, due=? WHERE id=?", (card.to_json(), next_due, it["id"]))
+    attempt_id = db.execute(
+        """INSERT INTO study_attempts (item_id, session_id, score, confidence, answer, feedback_md, graded_by,
+           seconds, review_seconds, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (it["id"], session_id, score, confidence, given, feedback, graded_by, seconds, review_seconds, _now()),
+    ).lastrowid
+    return attempt_id, next_due
+
+
 def _grade_ai(it: dict, answer: str) -> tuple[float, str, list]:
     rubric = json.loads(it["rubric"] or "[]")
     text = (f"Domanda ({it['kind']}):\n{it['prompt_md']}\n\nSoluzione di riferimento:\n{it['answer_md']}\n\n"
@@ -466,19 +481,15 @@ def answer(sid: int, idx: int, payload: dict) -> dict:
             return saved
         _require_open(s)
         conf = entry.get("confidence", payload.get("confidence"))
-        rating = _rating(score, conf)
         if conf == 3 and score >= 0.85 or conf == 1 and score < 0.5:
             gained += 3  # sapevi di sapere (o di non sapere): la calibrazione si premia
         if entry.get("boss") and score >= 0.7:
             gained *= 2
-        fsrs = _question(db, it["id"])["fsrs"]
-        card, _ = scheduler.review_card(Card.from_json(fsrs) if fsrs else Card(), rating)
-        next_due = _iso(card.due)
-        db.execute("UPDATE study_items SET fsrs=?, due=? WHERE id=?", (card.to_json(), next_due, it["id"]))
         seconds, review_seconds = _answer_times(entry, payload.get("seconds"), submitted_at, graded_by)
-        attempt_id = db.execute("""INSERT INTO study_attempts (item_id, session_id, score, confidence, answer, feedback_md, graded_by,
-                      seconds, review_seconds, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                   (it["id"], sid, score, conf, given, feedback, graded_by, seconds, review_seconds, _now())).lastrowid
+        attempt_id, next_due = record_attempt(
+            db, _question(db, it["id"]), score, conf, given, feedback, graded_by,
+            session_id=sid, seconds=seconds, review_seconds=review_seconds,
+        )
         requeued = None
         if score < 0.5 and not entry.get("retry"):
             retry_entry = {"t": "domanda", "item": it["id"], "retry": True}

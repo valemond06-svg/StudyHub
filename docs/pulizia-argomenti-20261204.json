@@ -1,0 +1,861 @@
+{
+  "21965": {
+    "merges": {
+      "568": [
+        652
+      ],
+      "569": [
+        654
+      ],
+      "129": [
+        761
+      ],
+      "655": [
+        990,
+        1018
+      ],
+      "415": [
+        398,
+        405
+      ],
+      "1020": [
+        574
+      ],
+      "987": [
+        656,
+        1016,
+        596
+      ],
+      "127": [
+        1011,
+        988
+      ],
+      "576": [
+        605,
+        639,
+        1013
+      ],
+      "1012": [
+        606,
+        640
+      ],
+      "137": [
+        401
+      ],
+      "406": [
+        416
+      ],
+      "989": [
+        842
+      ],
+      "136": [
+        135
+      ],
+      "997": [
+        591
+      ],
+      "139": [
+        608,
+        641
+      ],
+      "128": [
+        991,
+        380,
+        384,
+        758
+      ],
+      "144": [
+        609,
+        642,
+        402,
+        391
+      ],
+      "597": [
+        407
+      ],
+      "124": [
+        868,
+        607,
+        848
+      ],
+      "123": [
+        764
+      ],
+      "386": [
+        598
+      ],
+      "985": [
+        589,
+        879
+      ],
+      "860": [
+        866
+      ],
+      "861": [
+        867
+      ],
+      "146": [
+        862
+      ],
+      "153": [
+        418,
+        382,
+        859,
+        592
+      ],
+      "385": [
+        599,
+        409,
+        759,
+        766
+      ],
+      "851": [
+        856
+      ],
+      "854": [
+        846,
+        850
+      ],
+      "849": [
+        877,
+        852,
+        841
+      ],
+      "157": [
+        578,
+        377,
+        410,
+        400,
+        387
+      ],
+      "563": [
+        579
+      ],
+      "594": [
+        771
+      ],
+      "383": [
+        376,
+        404,
+        414
+      ],
+      "378": [
+        580,
+        566,
+        595,
+        388,
+        760
+      ],
+      "581": [
+        567,
+        651
+      ],
+      "143": [
+        1000
+      ],
+      "134": [
+        1001
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "652": "Doppione di 568: stesso argomento su spazio vettoriale R^n, prodotto scalare e norme",
+      "654": "Doppione di 569: stessa trattazione di aperti, chiusi e frontiera in R^n",
+      "761": "Doppione di 129: stesso argomento su dominio naturale e proprietà topologiche nel piano",
+      "990": "Doppione di 655: stesso calcolo e rappresentazione grafica dei domini in R^2",
+      "1018": "Doppione di 655: stesso disegno dei domini naturali in R^2",
+      "398": "Doppione di 415: stessa triade dominio, continuità e piano tangente per f(x,y)",
+      "405": "Doppione di 415: stessa triade domini naturali, continuità e piano tangente per f(x,y)",
+      "574": "Doppione di 1020: stessi limiti e continuità in più variabili (cammini e confronto)",
+      "656": "Doppione di 987: stessi limiti in due variabili con teorema del confronto e coordinate polari",
+      "1016": "Doppione di 987: stessi limiti in R^2, teorema del confronto e trappole delle coordinate polari",
+      "596": "Doppione di 987: stessi limiti in due variabili con cammini e coordinate polari",
+      "1011": "Doppione di 127: stessa gerarchia e verifica di continuità, derivabilità e differenziabilità",
+      "988": "Doppione di 127: stessa verifica di continuità, derivabilità e differenziabilità in punti singolari",
+      "605": "Doppione di 576: stessa definizione di differenziabilità e differenziale totale",
+      "639": "Doppione di 576: stessa definizione formale di differenziabilità e approssimazione lineare",
+      "1013": "Doppione di 576: stessa definizione di differenziabilità tramite limite del resto",
+      "606": "Doppione di 1012: stesso argomento su gradiente, derivata direzionale e formula del gradiente",
+      "640": "Doppione di 1012: stesso argomento su gradiente e derivate direzionali",
+      "401": "Doppione di 137: stessa scheda su gradiente, derivata direzionale e piano tangente al grafico di f(x,y)",
+      "416": "Doppione di 406: stessa trattazione di lunghezza e retta tangente per curve piane",
+      "842": "Doppione di 989: stessa lunghezza d'arco e piano normale per curve nello spazio",
+      "135": "Doppione di 136: stesso abbinamento di lunghezza di curve e integrali curvilinei di prima specie",
+      "591": "Doppione di 997: stessa definizione e calcolo dell'integrale curvilineo di prima specie",
+      "608": "Doppione di 139: stessa classificazione di punti stazionari liberi con matrice Hessiana",
+      "641": "Doppione di 139: stessi massimi e minimi liberi tramite matrice Hessiana",
+      "991": "Doppione di 128: stessa ottimizzazione su compatti (Weierstrass: punti interni e bordo)",
+      "380": "Doppione di 128: la scheda copre la stessa procedura di estremi assoluti su insiemi compatti (interno e frontiera)",
+      "384": "Doppione di 128: stessa procedura di estremi assoluti su insieme compatto (interno e bordo)",
+      "758": "Doppione di 128: stessi estremi assoluti su compatti tramite teorema di Weierstrass",
+      "609": "Doppione di 144: stesso metodo dei moltiplicatori di Lagrange per estremi vincolati",
+      "642": "Doppione di 144: stessi estremi vincolati con moltiplicatori di Lagrange",
+      "402": "Doppione di 144: stesso sistema della Lagrangiana su vincolo g(x,y)=0",
+      "391": "Doppione di 144: stessa risoluzione di estremi vincolati con moltiplicatori di Lagrange",
+      "407": "Doppione di 597: stessa coppia di punti stazionari liberi (Hessiana) ed estremi vincolati (Lagrange)",
+      "868": "Doppione di 124: stesso teorema di Dini per funzioni implicite F(x,y)=0",
+      "607": "Doppione di 124: stesso teorema di Dini e funzioni implicite in due variabili",
+      "848": "Doppione di 124: stesso teorema del Dini e funzioni implicite",
+      "764": "Doppione di 123: integrali doppi su domini semplici (sinonimo di domini normali)",
+      "598": "Doppione di 386: stessi cambi di variabili in integrali doppi (polari) e tripli (cilindriche e sferiche)",
+      "589": "Doppione di 985: stessa integrazione tripla per fili e per strati",
+      "879": "Doppione di 985: stessi metodi per fili e per strati negli integrali tripli",
+      "866": "Doppione di 860: stesso calcolo di piano tangente e retta normale per superfici parametriche",
+      "867": "Doppione di 861: stessa orientazione delle superfici e versore normale",
+      "862": "Doppione di 146: stesso elemento d'area e integrale di superficie di prima specie",
+      "418": "Doppione di 153: stessi campi vettoriali conservativi, potenziale scalare e lavoro",
+      "382": "Doppione di 153: stessi campi vettoriali conservativi, rotore nullo e potenziale scalare",
+      "859": "Doppione di 153: stessi campi conservativi e potenziale scalare",
+      "592": "Doppione di 153: stessi campi conservativi, potenziale e teorema fondamentale",
+      "599": "Doppione di 385: stessa triade integrale di 1a specie, 2a specie e campi conservativi",
+      "409": "Doppione di 385: stessa triade integrali di linea di 1a e 2a specie e campi conservativi",
+      "759": "Doppione di 385: stessa scheda su integrali di linea di 1a e 2a specie e campi conservativi",
+      "766": "Doppione di 385: stessa triade integrali di linea di 1a/2a specie e campi conservativi",
+      "856": "Doppione di 851: stesso teorema/formula di Gauss-Green nel piano",
+      "846": "Doppione di 854: stesso teorema di Stokes (rotore) e circolazione",
+      "850": "Doppione di 854: stesso teorema di Stokes per integrali di linea",
+      "877": "Doppione di 849: stesso teorema della divergenza (Gauss-Ostrogradsky)",
+      "852": "Doppione di 849: stesso teorema della divergenza e calcolo di flussi",
+      "841": "Doppione di 849: stesso teorema della divergenza per flussi su solidi",
+      "578": "Doppione di 157: stesse EDO a variabili separabili e problema di Cauchy",
+      "377": "Doppione di 157: stessi problemi di Cauchy per EDO a variabili separabili",
+      "410": "Doppione di 157: stessa procedura per EDO a variabili separabili e intervallo massimale",
+      "400": "Doppione di 157: stessi problemi di Cauchy per EDO a variabili separabili",
+      "387": "Doppione di 157: stessi problemi di Cauchy per EDO a variabili separabili",
+      "579": "Doppione di 563: stesse EDO lineari del primo ordine con fattore integrante",
+      "771": "Doppione di 594: stessa coppia di EDO del primo ordine (variabili separabili e lineari)",
+      "376": "Doppione di 383: stessa coppia EDO a variabili separabili e lineari del 2° ordine a coeff. costanti",
+      "404": "Doppione di 383: stessa coppia problemi di Cauchy separabili e lineari del 2° ordine",
+      "414": "Doppione di 383: stessa coppia EDO a variabili separabili e lineari a coeff. costanti",
+      "580": "Doppione di 378: stesse EDO lineari del secondo ordine a coefficienti costanti",
+      "566": "Doppione di 378: stesse EDO lineari del secondo ordine (omogenea e somiglianza)",
+      "595": "Doppione di 378: stessi problemi di Cauchy lineari del secondo ordine a coeff. costanti",
+      "388": "Doppione di 378: stesse EDO lineari del secondo ordine a coefficienti costanti",
+      "760": "Doppione di 378: stessi problemi di Cauchy lineari del secondo ordine a coeff. costanti",
+      "567": "Doppione di 581: stesso metodo di variazione delle costanti e matrice Wronskiana",
+      "651": "Doppione di 581: stesso metodo di variazione delle costanti per EDO lineari del 2° ordine",
+      "1000": "Doppione di 143: stessa convergenza assoluta e criterio di Leibniz per serie a segno variabile",
+      "1001": "Doppione di 134: stesse serie di potenze, raggio e intervallo di convergenza"
+    }
+  },
+  "22495": {
+    "merges": {
+      "79": [
+        827
+      ],
+      "826": [
+        524
+      ],
+      "525": [
+        547
+      ],
+      "521": [
+        519
+      ],
+      "794": [
+        799
+      ],
+      "711": [
+        875
+      ],
+      "522": [
+        548,
+        528
+      ],
+      "91": [
+        810
+      ],
+      "428": [
+        874,
+        708
+      ],
+      "797": [
+        780
+      ],
+      "516": [
+        550,
+        509,
+        602
+      ],
+      "76": [
+        431
+      ],
+      "520": [
+        526,
+        552,
+        537
+      ],
+      "503": [
+        395
+      ],
+      "84": [
+        823
+      ],
+      "505": [
+        807
+      ],
+      "820": [
+        822
+      ],
+      "584": [
+        557
+      ],
+      "556": [
+        825,
+        802,
+        817
+      ],
+      "75": [
+        872
+      ],
+      "815": [
+        585,
+        558
+      ],
+      "808": [
+        873
+      ],
+      "561": [
+        394,
+        423,
+        781
+      ],
+      "97": [
+        587,
+        601
+      ],
+      "499": [
+        834
+      ],
+      "833": [
+        751
+      ],
+      "77": [
+        498,
+        741
+      ],
+      "715": [
+        397,
+        429
+      ],
+      "832": [
+        743
+      ],
+      "510": [
+        739
+      ],
+      "78": [
+        871,
+        430,
+        427,
+        709
+      ],
+      "551": [
+        540
+      ],
+      "422": [
+        393
+      ],
+      "726": [
+        749
+      ],
+      "103": [
+        748
+      ],
+      "80": [
+        730,
+        733
+      ],
+      "112": [
+        837
+      ],
+      "717": [
+        543
+      ],
+      "508": [
+        727
+      ],
+      "121": [
+        719
+      ],
+      "122": [
+        720
+      ],
+      "100": [
+        738
+      ],
+      "113": [
+        721
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "827": "Doppione di 79: stessi metodi di risoluzione di equazioni in C (forma algebrica ed esponenziale)",
+      "524": "Doppione di 826: stesse radici n-esime di numeri complessi in forma trigonometrica/esponenziale",
+      "547": "Doppione di 525: stessa algebra delle matrici (operazioni, trasposta e proprietà; inoltre 547 ha un refuso su (AB)^T)",
+      "519": "Doppione di 521: stesse matrici trasposte, H-trasposte, simmetriche e hermitiane",
+      "799": "Doppione di 794: stesse matrici elementari e mosse di Gauss",
+      "875": "Doppione di 711: stesso confronto tra mosse di Gauss su righe e su colonne",
+      "548": "Doppione di 522: stessa eliminazione di Gauss su matrice aumentata e forma a scala",
+      "528": "Doppione di 522: stesso algoritmo di Gauss e forma ridotta a scala",
+      "810": "Doppione di 91: stesso teorema di Rouché-Capelli e struttura affine delle soluzioni",
+      "874": "Doppione di 428: stessa discussione di sistemi lineari con parametro tramite Rouché-Capelli",
+      "708": "Doppione di 428: stessa analisi di sistemi lineari con parametro tramite Rouché-Capelli",
+      "780": "Doppione di 797: stessi sottospazi Col(A) e Null(A) associati a una matrice",
+      "550": "Doppione di 516: stessa trattazione di determinante, proprietà, Laplace e Binet",
+      "509": "Doppione di 516: stessi assiomi del determinante, teorema di Binet e sviluppo di Laplace",
+      "602": "Doppione di 516: stesse proprietà del determinante, Laplace e Binet",
+      "431": "Doppione di 76: identica voce su matrice con parametro k (rango, det=1, inversa)",
+      "526": "Doppione di 520: stesse matrici inverse destra/sinistra, esistenza, unicità e sistemi lineari",
+      "552": "Doppione di 520: stessa invertibilità, inverse destra/sinistra e teoremi di esistenza",
+      "537": "Doppione di 520: stesse inverse destra/sinistra e condizioni di equivalenza sul rango",
+      "395": "Doppione di 503: stessa decomposizione LU e P^T LU con matrici di permutazione",
+      "823": "Doppione di 84: stessa definizione, verifica e sistemi omogenei per sottospazi vettoriali",
+      "807": "Doppione di 505: stesso focus su condizioni necessarie e criterio compatto di chiusura per sottospazi",
+      "822": "Doppione di 820: stessa definizione di base ordinata, unicità della rappresentazione e coordinate",
+      "557": "Doppione di 584: stesso argomento su basi, teorema di Steinitz e dimensione",
+      "825": "Doppione di 556: stesse operazioni di somma e intersezione di sottospazi",
+      "802": "Doppione di 556: stessa somma, intersezione di sottospazi e formula di Grassmann",
+      "817": "Doppione di 556: stessa somma, intersezione, somma diretta e formula di Grassmann",
+      "872": "Doppione di 75: stessa estrazione di basi per sottospazi U, V, U∩V e U+V in R^n",
+      "585": "Doppione di 815: identica formula di Grassmann con dimostrazione e somma diretta",
+      "558": "Doppione di 815: identica formula di Grassmann e somma diretta",
+      "873": "Doppione di 808: stesso focus sul teorema di Grassmann per il calcolo e verifica delle dimensioni",
+      "394": "Doppione di 561: stesso teorema di Nullità+Rango e corollario iniettività/suriettività",
+      "423": "Doppione di 561: stesso teorema di Nullità+Rango e iniettività/suriettività",
+      "781": "Doppione di 561: stesso enunciato del teorema di Nullità+Rango",
+      "587": "Doppione di 97: stessa triade nucleo, immagine e teorema di rango per applicazioni lineari",
+      "601": "Doppione di 97: stessa triade spazio nullo, immagine e teorema di Nullità+Rango",
+      "834": "Doppione di 499: stesso calcolo di nucleo e immagine tramite matrice rappresentativa",
+      "751": "Doppione di 833: identica costruzione della matrice associata a un'applicazione lineare",
+      "498": "Doppione di 77: stessa matrice associata ad applicazione lineare e formula di variazione di base",
+      "741": "Doppione di 77: stessa matrice associata ad applicazione lineare e cambio di base",
+      "397": "Doppione di 715: stesso calcolo della matrice di T in basi diverse e studio dell'immagine",
+      "429": "Doppione di 715: stesso calcolo della matrice di T in basi diverse con studio di nucleo/immagine",
+      "743": "Doppione di 832: stessa matrice di cambiamento di base e trasformazione delle coordinate",
+      "739": "Doppione di 510: stessi autovalori, autovettori e polinomio caratteristico",
+      "871": "Doppione di 78: stessa procedura completa di autovalori, autovettori e diagonalizzazione",
+      "430": "Doppione di 78: stessa procedura completa di autovalori, autovettori e diagonalizzabilità",
+      "427": "Doppione di 78: stessa procedura completa di autovalori, autovettori e diagonalizzabilità",
+      "709": "Doppione di 78: stessa procedura di autovalori, autovettori e diagonalizzabilità per matrici 3x3",
+      "540": "Doppione di 551: stesse matrici simili e criteri di diagonalizzabilità",
+      "393": "Doppione di 422: stessi assiomi di prodotto interno e dimostrazione della norma indotta",
+      "749": "Doppione di 726: stessa norma indotta, Cauchy-Schwarz e disuguaglianza triangolare",
+      "748": "Doppione di 103: stessa matrice associata a un prodotto scalare e legge di congruenza",
+      "730": "Doppione di 80: stesso calcolo dello spazio ortogonale W^perp rispetto a un prodotto scalare S",
+      "733": "Doppione di 80: stesso calcolo di W^perp nel caso euclideo e con matrice S",
+      "837": "Doppione di 112: stesse proiezioni ortogonali e algoritmo di Gram-Schmidt",
+      "543": "Doppione di 717: stesso processo di Gram-Schmidt per costruire una base ortonormale",
+      "727": "Doppione di 508: stesso algoritmo di Gram-Schmidt e fattorizzazione QR",
+      "719": "Doppione di 121: stessa definizione di operatore aggiunto ed endomorfismi autoaggiunti",
+      "720": "Doppione di 122: stesso teorema spettrale e diagonalizzazione ortogonale",
+      "738": "Doppione di 100: stesse trasformazioni geometriche nel piano e nello spazio",
+      "721": "Doppione di 113: stesso prodotto vettoriale e prodotto triplo in R^3"
+    }
+  },
+  "24271": {
+    "merges": {
+      "259": [
+        258
+      ],
+      "327": [
+        325
+      ],
+      "337": [
+        365
+      ],
+      "354": [
+        959
+      ],
+      "612": [
+        971
+      ],
+      "613": [
+        972
+      ],
+      "692": [
+        970
+      ],
+      "704": [
+        357
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "258": "Doppione di 259: stessa definizione di varianza e deviazione standard campionaria",
+      "325": "Doppione di 327: stesso blocco su probabilità condizionata, indipendenza, probabilità totale e Bayes",
+      "365": "Doppione di 337: stesso calcolo combinatorio, principio del conteggio e probabilità classica",
+      "959": "Doppione di 354: stessa funzione di ripartizione (CDF) e calcolo delle probabilità di intervalli",
+      "971": "Doppione di 612: stessa distribuzione esponenziale (PDF, CDF, media, varianza e assenza di memoria)",
+      "972": "Doppione di 613: stessa distribuzione normale (PDF, standardizzazione e regola empirica 68-95-99.7)",
+      "970": "Doppione di 692: stessa distribuzione uniforme continua (PDF, CDF, media e varianza)",
+      "357": "Doppione di 704: stessa coppia disuguaglianza di Chebyshev e Legge Debole dei Grandi Numeri"
+    }
+  },
+  "25291": {
+    "merges": {
+      "937": [
+        1157
+      ],
+      "938": [
+        1158
+      ],
+      "1159": [
+        939
+      ],
+      "1160": [
+        940
+      ],
+      "1151": [
+        941
+      ],
+      "292": [
+        1142
+      ],
+      "287": [
+        1136
+      ],
+      "322": [
+        1166
+      ]
+    },
+    "archivi": [
+      946,
+      947,
+      948,
+      949
+    ],
+    "motivi": {
+      "1157": "Doppione di 937: stessa trattazione di serie di Fourier e trasformata di Fourier continua 1D",
+      "1158": "Doppione di 938: stessa trasformata discreta (DFT) e FFT per segnali discreti",
+      "939": "Doppione di 1159: stessa trasformata di Fourier 2D e interpretazione dello spettro",
+      "940": "Doppione di 1160: stesso teorema della convoluzione e filtraggio in frequenza",
+      "941": "Doppione di 1151: stesso metodo di Otsu per sogliatura ottimale bimodale",
+      "1142": "Doppione di 292: stesso filtraggio lineare spaziale (convoluzione vs correlazione)",
+      "1136": "Doppione di 287: stessa pipeline dell'algoritmo di Canny per rilevamento bordi",
+      "1166": "Doppione di 322: stesso algoritmo ORB (combinazione di FAST e Rotated BRIEF)",
+      "946": "Fuori tema: relazione industriale su PLC e standardizzazione Siemens in impianto siderurgico (NLMK Verona)",
+      "947": "Fuori tema: relazione industriale su migrazione SCADA/HMI a Ignition in impianto siderurgico",
+      "948": "Fuori tema: proposta impiantistica su interconnessione rete PLC Area Siviere",
+      "949": "Fuori tema: proposta impiantistica di automazione per forni a carro per forgiatura"
+    }
+  },
+  "25706": {
+    "merges": {
+      "1036": [
+        1038
+      ],
+      "1051": [
+        1042
+      ],
+      "1052": [
+        1061
+      ],
+      "1053": [
+        1034
+      ],
+      "1055": [
+        888,
+        1060
+      ],
+      "1047": [
+        917,
+        1065,
+        887
+      ],
+      "1056": [
+        1067
+      ],
+      "211": [
+        1057
+      ],
+      "1062": [
+        1075
+      ],
+      "1063": [
+        1076
+      ],
+      "1077": [
+        919
+      ],
+      "226": [
+        225,
+        1085
+      ],
+      "1080": [
+        1064
+      ],
+      "236": [
+        1087
+      ],
+      "237": [
+        1069,
+        1088
+      ],
+      "238": [
+        1068
+      ],
+      "1072": [
+        890
+      ],
+      "240": [
+        1073
+      ],
+      "241": [
+        1074,
+        893
+      ],
+      "301": [
+        305
+      ],
+      "300": [
+        216
+      ],
+      "170": [
+        164
+      ],
+      "166": [
+        172
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "1038": "Doppione di 1036: stessa topologia di rete (nodi, rami e maglie)",
+      "1042": "Doppione di 1051: stesse resistenze equivalenti in serie, parallelo e reti miste",
+      "1061": "Doppione di 1052: stesse formule base dei partitori di tensione e corrente",
+      "1034": "Doppione di 1053: stesso metodo dei nodi / analisi nodale basato su LKC",
+      "888": "Doppione di 1055: stesso principio di sovrapposizione degli effetti per reti lineari DC",
+      "1060": "Doppione di 1055: stesso principio di sovrapposizione degli effetti per reti lineari DC",
+      "917": "Doppione di 1047: stessi teoremi di Thevenin e Norton per reti lineari",
+      "1065": "Doppione di 1047: stessi circuiti equivalenti di Thevenin e Norton",
+      "887": "Doppione di 1047: stesso metodo di Thevenin e Norton per reti resistive",
+      "1067": "Doppione di 1056: stessa risposta transitoria dei circuiti RC e RL del primo ordine",
+      "1057": "Doppione di 211: stessi transitori nei circuiti RLC del secondo ordine (211 ha scheda e LaTeX più puliti)",
+      "1075": "Doppione di 1062: stessa rappresentazione fasoriale e valore efficace in regime sinusoidale",
+      "1076": "Doppione di 1063: stesse impedenze e reattanze di R, L, C",
+      "919": "Doppione di 1077: stessi tre casi notevoli di parallelo di impedenze",
+      "225": "Doppione di 226: stessa analisi generale di reti AC in regime sinusoidale con fasori",
+      "1085": "Doppione di 226: stessa analisi generale di reti AC in regime sinusoidale con fasori e impedenze",
+      "1064": "Doppione di 1080: stessa risonanza nei circuiti RLC serie",
+      "1087": "Doppione di 236: stesse potenze in regime sinusoidale (attiva, reattiva, apparente, complessa e PF)",
+      "1069": "Doppione di 237: stesso adattamento di impedenza e massimo trasferimento di potenza in AC",
+      "1088": "Doppione di 237: stessa condizione di massimo trasferimento di potenza in AC",
+      "1068": "Doppione di 238: stesso rifasamento di carichi induttivi tramite condensatore in parallelo",
+      "890": "Doppione di 1072: stesso confronto tra inserzione voltmetro a monte e a valle ed errori di consumo",
+      "1073": "Doppione di 240: stessi multimetri digitali (True RMS vs Average Responding) e incertezza strumentale",
+      "1074": "Doppione di 241: stessa propagazione dell'incertezza nelle misurazioni indirette",
+      "893": "Doppione di 241: stessa propagazione degli errori nelle misurazioni indirette",
+      "305": "Doppione di 301: stessa fisica della giunzione p-n e diodo a semiconduttore",
+      "216": "Doppione di 300: stesso paradigma More than Moore, MEMS e biosensori CMOS",
+      "164": "Doppione di 170: stessa modellizzazione RC a parametri concentrati/distribuiti e ritardo di linee di interconnessione",
+      "172": "Doppione di 166: stesso metodo del Logical Effort per ottimizzazione di catene di porte CMOS"
+    }
+  },
+  "25713": {
+    "merges": {
+      "62": [
+        59,
+        1106
+      ],
+      "61": [
+        1108
+      ],
+      "47": [
+        1100
+      ],
+      "898": [
+        1103
+      ],
+      "437": [
+        900
+      ],
+      "911": [
+        904
+      ],
+      "912": [
+        906
+      ],
+      "1091": [
+        1098
+      ],
+      "39": [
+        1099
+      ],
+      "34": [
+        1092
+      ],
+      "625": [
+        1120
+      ],
+      "1116": [
+        926
+      ],
+      "1126": [
+        1127
+      ],
+      "23": [
+        1113
+      ],
+      "26": [
+        921
+      ],
+      "28": [
+        922
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "59": "Doppione di 62: stessa introduzione a definizione, ruoli e obiettivi del sistema operativo",
+      "1106": "Doppione di 62: stessa definizione di SO e obiettivi conflittuali",
+      "1108": "Doppione di 61: stesse tecniche di interazione CPU-I/O (polling, interrupt, DMA)",
+      "1100": "Doppione di 47: stessa immagine del processo in memoria e PCB",
+      "1103": "Doppione di 898: stesse primitive POSIX di creazione e ciclo di vita dei processi (fork, exec, wait)",
+      "900": "Doppione di 437: stessa famiglia di funzioni exec e sostituzione dell'immagine del processo",
+      "904": "Doppione di 911: stessi tipi di segnali POSIX e azioni di default",
+      "906": "Doppione di 912: stessa modifica della disposizione dei segnali (signal, SIG_DFL, SIG_IGN, handler)",
+      "1098": "Doppione di 1091: stesso algoritmo di scheduling HRRN e calcolo della priorità dinamica",
+      "1099": "Doppione di 39: stesse code multilivello e code multilivello con feedback",
+      "1092": "Doppione di 34: stesso problema della sezione critica e tre requisiti di correttezza",
+      "1120": "Doppione di 625: stessi semafori System V tra processi non correlati (ftok, semget, persistenza, IPC_RMID)",
+      "926": "Doppione di 1116: stesse operazioni atomiche sui semafori con semop e struct sembuf",
+      "1127": "Doppione di 1126: identica struttura del messaggio (mtype/mtext) e invio con msgsnd",
+      "1113": "Doppione di 23: stessa definizione di deadlock e quattro condizioni necessarie di Coffman",
+      "921": "Doppione di 26: stesso algoritmo del banchiere (avoidance e strutture Available, Max, Allocation, Need)",
+      "922": "Doppione di 28: stessa rilevazione del deadlock tramite RAG e algoritmo per istanze multiple"
+    }
+  },
+  "25777": {
+    "merges": {
+      "476": [
+        471
+      ],
+      "480": [
+        450
+      ],
+      "478": [
+        481,
+        449
+      ],
+      "484": [
+        439
+      ],
+      "472": [
+        486
+      ],
+      "473": [
+        485
+      ],
+      "488": [
+        529,
+        452
+      ],
+      "489": [
+        530
+      ],
+      "535": [
+        621,
+        464
+      ],
+      "626": [
+        462,
+        466
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "471": "Doppione di 476: stessa applicazione del teorema di Gauss a distribuzioni con simmetria sferica",
+      "450": "Doppione di 480: stessa applicazione della legge di Gauss alle simmetrie sferica, cilindrica e piana",
+      "481": "Doppione di 478: stessa elettrostatica nei conduttori in equilibrio e schermatura",
+      "449": "Doppione di 478: stesse proprietà dei conduttori in equilibrio elettrostatico",
+      "439": "Doppione di 484: stesse combinazioni di condensatori in serie e in parallelo",
+      "486": "Doppione di 472: identica trattazione di energia elettrostatica e densità di energia",
+      "485": "Doppione di 473: stessi dielettrici, polarizzazione e induzione dielettrica (Gauss nei dielettrici)",
+      "529": "Doppione di 488: stessa corrente elettrica, densità di corrente e velocità di deriva",
+      "452": "Doppione di 488: stessa corrente elettrica e modello microscopico di conduzione",
+      "530": "Doppione di 489: stessa legge di Ohm, resistenza e potenza dissipata per effetto Joule",
+      "621": "Doppione di 535: stessa legge di Ampère per il calcolo di campi magnetici simmetrici",
+      "464": "Doppione di 535: stesso teorema di Ampère e calcolo del campo magnetico per simmetrie",
+      "462": "Doppione di 626: stessa autoinduzione e calcolo dell'induttanza L",
+      "466": "Doppione di 626: stessa induttanza, autoflusso e calcolo di L per solenoide e toroide"
+    }
+  },
+  "25782": {
+    "merges": {
+      "12": [
+        681
+      ],
+      "650": [
+        687,
+        697
+      ],
+      "1": [
+        451,
+        618,
+        693,
+        646
+      ],
+      "2": [
+        647,
+        617
+      ],
+      "3": [
+        351,
+        684,
+        619,
+        694
+      ],
+      "347": [
+        695,
+        685
+      ],
+      "344": [
+        649,
+        686,
+        696
+      ],
+      "951": [
+        662
+      ],
+      "670": [
+        698
+      ],
+      "643": [
+        636
+      ],
+      "699": [
+        671,
+        956
+      ],
+      "638": [
+        702
+      ]
+    },
+    "archivi": [],
+    "motivi": {
+      "681": "Doppione di 12: stesso sviluppo in serie di Laurent e classificazione delle singolarità",
+      "687": "Doppione di 650: stessa identificazione di singolarità eliminabili e residuo nullo",
+      "697": "Doppione di 650: stessa classificazione delle singolarità eliminabili",
+      "451": "Doppione di 1: stesso teorema dei residui per integrali di linea nel piano complesso",
+      "618": "Doppione di 1: stesso teorema dei residui per integrali curvilinei chiusi",
+      "693": "Doppione di 1: stesso enunciato e applicazione del teorema dei residui",
+      "646": "Doppione di 1: stessi integrali di linea complessi mediante teorema dei residui",
+      "647": "Doppione di 2: stesse formule operative per calcolo dei residui in poli semplici e di ordine m",
+      "617": "Doppione di 2: stessa classificazione dei poli e formule di calcolo dei residui",
+      "351": "Doppione di 3: stessi integrali trigonometrici su [0,2π] tramite sostituzione z=e^{iθ}",
+      "684": "Doppione di 3: stessi integrali del primo tipo con sostituzione z=e^{iθ} su |z|=1",
+      "619": "Doppione di 3: la scheda riguarda gli stessi integrali trigonometrici su [0,2π] con z=e^{iθ}",
+      "694": "Doppione di 3: stessi integrali trigonometrici su [0,2π] tramite residui",
+      "695": "Doppione di 347: stessi integrali impropri razionali su R con Lemma del Cerchio Grande",
+      "685": "Doppione di 347: stessi integrali del secondo tipo di funzioni razionali su R",
+      "649": "Doppione di 344: stesso valore principale di Cauchy con singolarità semplici sull'asse reale",
+      "686": "Doppione di 344: stesso valore principale e contorno indentato per singolarità reali",
+      "696": "Doppione di 344: stesso valore principale di Cauchy e Lemma del Cerchio Piccolo",
+      "662": "Doppione di 951: stesso teorema di convergenza (Dirichlet) della serie di Fourier per segnali regolari a tratti",
+      "698": "Doppione di 670: stesse proprietà duali di derivazione in t e in ω della trasformata di Fourier",
+      "636": "Doppione di 643: stesso calcolo operativo della trasformata di Fourier di segnali elementari",
+      "671": "Doppione di 699: stessa definizione di convoluzione e teorema di convoluzione",
+      "956": "Doppione di 699: stessa convoluzione e teorema della convoluzione",
+      "702": "Doppione di 638: stessa risoluzione di EDO lineari non omogenee a coefficienti costanti tramite FT e convoluzione"
+    }
+  }
+}

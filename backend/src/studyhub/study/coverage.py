@@ -158,7 +158,11 @@ def entries(db: Connection, course_id: int) -> list[dict]:
             SELECT t.id, t.name, NULL, NULL, NULL, NULL, NULL, m.covered_on, 'manual'
             FROM topic_coverage_manual m JOIN study_topics t ON t.id=m.topic_id
             WHERE t.course_id=? AND t.hidden=0
-            ORDER BY topic COLLATE NOCASE, path""", (course_id, course_id),
+            UNION ALL
+            SELECT t.id, t.name, NULL, NULL, NULL, NULL, c.score, c.covered_on, 'test'
+            FROM topic_coverage_test c JOIN study_topics t ON t.id=c.topic_id
+            WHERE t.course_id=? AND t.hidden=0
+            ORDER BY topic COLLATE NOCASE, path""", (course_id, course_id, course_id),
     )]
 
 
@@ -182,7 +186,7 @@ def topics_for_course(course_id: int) -> list[dict]:
             sources[entry["topic_id"]].add(entry["source"])
         return [
             {"id": row["id"], "name": row["name"], "auto": "auto" in sources[row["id"]],
-             "manual": "manual" in sources[row["id"]]}
+             "manual": "manual" in sources[row["id"]], "test": "test" in sources[row["id"]]}
             for row in db.execute(
                 """SELECT id, name FROM study_topics WHERE course_id=? AND hidden=0
                    ORDER BY name COLLATE NOCASE, id""", (course_id,),

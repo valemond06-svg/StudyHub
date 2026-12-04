@@ -67,20 +67,24 @@ def save(course_id: int, cfu: int | None, prep_percent: int | None) -> None:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM courses WHERE id=?", (course_id,)).fetchone():
             raise LookupError("Corso non trovato")
-        default_cfu, confirmed = _default_cfu(course_id)
-        now = datetime.now().astimezone().isoformat()
-        db.execute(
-            """INSERT INTO course_workload (course_id, cfu, cfu_confirmed, prep_percent, prep_updated_at)
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT(course_id) DO UPDATE SET
-                 cfu=COALESCE(?, course_workload.cfu),
-                 cfu_confirmed=CASE WHEN ? IS NULL THEN course_workload.cfu_confirmed ELSE 1 END,
-                 prep_percent=COALESCE(excluded.prep_percent, course_workload.prep_percent),
-                 prep_updated_at=COALESCE(excluded.prep_updated_at, course_workload.prep_updated_at)""",
-            (course_id, default_cfu if cfu is None else cfu, cfu is not None or confirmed,
-             prep_percent, now if prep_percent is not None else None, cfu, cfu),
-        )
+        save_declaration(db, course_id, cfu, prep_percent)
     brain_events.send("studyhub.carico_aggiornato", {"course_id": course_id})
+
+
+def save_declaration(db: Connection, course_id: int, cfu: int | None, prep_percent: int | None) -> None:
+    default_cfu, confirmed = _default_cfu(course_id)
+    now = datetime.now().astimezone().isoformat()
+    db.execute(
+        """INSERT INTO course_workload (course_id, cfu, cfu_confirmed, prep_percent, prep_updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(course_id) DO UPDATE SET
+             cfu=COALESCE(?, course_workload.cfu),
+             cfu_confirmed=CASE WHEN ? IS NULL THEN course_workload.cfu_confirmed ELSE 1 END,
+             prep_percent=COALESCE(excluded.prep_percent, course_workload.prep_percent),
+             prep_updated_at=COALESCE(excluded.prep_updated_at, course_workload.prep_updated_at)""",
+        (course_id, default_cfu if cfu is None else cfu, cfu is not None or confirmed,
+         prep_percent, now if prep_percent is not None else None, cfu, cfu),
+    )
 
 
 def _plan_course(item_id: str, lecture_courses: dict[int, int]) -> int | None:
@@ -336,7 +340,8 @@ def _guided_items(lessons: list[dict], topics: list[dict], stage: str, today: da
 
 
 def _allocations(course: dict, exams: list[dict], today: date, remaining: float, initial: float, lessons: list[dict],
-                 topics: list[dict], states: list[dict], done: set[str], covered_topics: set[int]) -> list[WorkItem]:
+                 topics: list[dict], states: list[dict], done: set[str], covered_topics: set[int],
+                 test_scores: dict[int, float]) -> list[WorkItem]:
     cid = course["id"]
     exam_day = date.fromisoformat(exams[0]["date"]) if exams else None
     mastery = topic_mastery(states, datetime.combine(exam_day or today, time.min).astimezone())
@@ -367,9 +372,18 @@ def _allocations(course: dict, exams: list[dict], today: date, remaining: float,
          and t["mastery"] < 0.5 and t["gap"] > 0], done,
         initial_theory_units - initial_guided_units,
     )
+    exercise_topics = [t for t in topics if t["mastery"] < 0.9 and t["gap"] > 0]
+    exercise_candidates = [
+        dict(t, gap=t["weight"] * (1 - max(t["mastery"], test_scores.get(t["id"], 0))))
+        for t in exercise_topics
+    ]
+    exercise_units = units - theory_units
+    if test_scores and exercise_topics:
+        fraction = sum(t["gap"] for t in exercise_candidates) / sum(t["gap"] for t in exercise_topics)
+        exercise_units = _round_units(5 * exercise_units * fraction)
     exercises = _topic_items(
-        cid, "esercizi", units - theory_units, topics,
-        [t for t in topics if t["mastery"] < 0.9 and t["gap"] > 0], done,
+        cid, "esercizi", exercise_units, topics,
+        [t for t in exercise_candidates if t["gap"] > 0], done,
         initial_units - initial_theory_units,
     )
     return [*guided_items, *theory, *exercises, *simulations]
@@ -400,6 +414,7 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         coverage_entries = coverage.entries(db, cid)
         covered_topics = {entry["topic_id"] for entry in coverage_entries}
         notes_topics = {entry["topic_id"] for entry in coverage_entries if entry["source"] == "auto"}
+        test_scores = {entry["topic_id"]: entry["score"] for entry in coverage_entries if entry["source"] == "test"}
         lessons = [dict(row, day=date.fromisoformat(row["date"][:10]) if row["date"] else None) for row in db.execute(
             """SELECT l.id, l.title, l.date, l.duration, a.id AS guided, a.json_path, a.created_at
                FROM lectures l LEFT JOIN ai_outputs a ON a.id=(
@@ -422,7 +437,7 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         exam = course_exams[0] if course_exams else None
         items = allocations[cid] = _allocations(
             course, course_exams, today, remaining, max(minimum, initial), lessons, topics, states[cid], completed,
-            covered_topics,
+            covered_topics, test_scores,
         )
         minutes = Counter()
         for item in items:

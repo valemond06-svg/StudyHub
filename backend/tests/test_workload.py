@@ -257,6 +257,9 @@ def test_completamento_di_una_parte_di_un_capitolo_accorpato_a_budget_ridotto():
 def test_migrazione_carico_ripetibile_con_tabella_e_dati_presenti(db):
     inserisci_corso(db)
     _declare(db, 1, 6, 80)
+    db.executemany("INSERT INTO study_topics (id, course_id, name) VALUES (?, 1, ?)",
+                   [(1, "Alias"), (2, "Canonico")])
+    db.execute("UPDATE study_topics SET hidden=3, merged_into=2 WHERE id=1")
     version = next(index for index, sql in enumerate(MIGRATIONS) if "CREATE TABLE IF NOT EXISTS course_workload" in sql)
     db.execute(f"PRAGMA user_version = {version}")
     db.commit()
@@ -265,6 +268,9 @@ def test_migrazione_carico_ripetibile_con_tabella_e_dati_presenti(db):
 
     assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
     assert db.execute("SELECT prep_percent FROM course_workload WHERE course_id=1").fetchone()[0] == 80
+    assert db.execute("SELECT merged_into FROM study_topics WHERE id=1").fetchone()[0] == 2
+    db.execute("DELETE FROM study_topics WHERE id=2")
+    assert db.execute("SELECT merged_into FROM study_topics WHERE id=1").fetchone()[0] is None
 
 
 def test_put_validazione_modifica_parziale_evento_e_get(client, db, monkeypatch):

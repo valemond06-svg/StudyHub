@@ -344,34 +344,51 @@ def _store(unit: dict, course_id: int, data: dict, refs: dict) -> int:
         db.execute("""DELETE FROM study_items WHERE unit_id=? AND id NOT IN (SELECT item_id FROM study_attempts)""",
                    (unit["id"],))
         db.execute("UPDATE study_items SET suspended=1 WHERE unit_id=?", (unit["id"],))
-        ids: dict[str, int] = {}
+        ids: dict[str, int | None] = {}
         ocr_source = bool(unit.get("ocr_source"))
         if ocr_source:
             db.execute("UPDATE study_units SET ocr_source=1 WHERE id=?", (unit["id"],))
         for t in data.get("argomenti", []):
             name = t["nome"].strip()[:160]
-            row = db.execute("SELECT id FROM study_topics WHERE course_id=? AND name=?", (course_id, name)).fetchone()
+            key = name.lower()
+            row = db.execute("SELECT id, hidden, merged_into FROM study_topics WHERE course_id=? AND name=?",
+                             (course_id, name)).fetchone()
             if row:
-                ids[name.lower()] = row[0]
+                original_id = row["id"]
+                seen = {original_id}
+                while row is not None and row["hidden"] == 3:
+                    target = row["merged_into"]
+                    if target is None or target in seen:
+                        row = None
+                        break
+                    seen.add(target)
+                    row = db.execute("SELECT id, hidden, merged_into FROM study_topics WHERE course_id=? AND id=?",
+                                     (course_id, target)).fetchone()
+                ids[key] = row["id"] if row is not None else None
+                if row is None:
+                    continue
+                target = row["id"]
                 if ocr_source:
-                    db.execute("UPDATE study_topics SET ocr_source=1 WHERE id=?", (row[0],))
+                    db.execute("UPDATE study_topics SET ocr_source=1 WHERE id=?", (target,))
+                if target != original_id:
+                    continue
                 # l'argomento era già comparso più avanti: lo sposto alla prima volta in cui lo vedi
                 db.execute("""UPDATE study_topics SET day=?, unit_id=?, lecture_id=COALESCE(?, lecture_id),
                               t_start=COALESCE(?, t_start) WHERE id=? AND (day IS NULL OR day > ?)""",
-                           (unit["day"], unit["id"], refs.get("lecture_id"), t.get("inizio_s"), row[0], unit["day"]))
+                           (unit["day"], unit["id"], refs.get("lecture_id"), t.get("inizio_s"), target, unit["day"]))
                 continue
-            ids[name.lower()] = db.execute(
+            ids[key] = db.execute(
                 """INSERT INTO study_topics (course_id, name, weight, summary_md, unit_id, day, lecture_id, t_start,
                                              doc_id, page, ocr_source) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (course_id, name, WEIGHT.get(t.get("peso"), 2), t.get("scheda_md"), unit["id"], unit["day"],
                  refs.get("lecture_id"), t.get("inizio_s"), refs.get("doc_id"), t.get("pagina"), ocr_source)).lastrowid
-        fallback = next(iter(ids.values()), None)
+        fallback = next((tid for tid in ids.values() if tid is not None), None)
         for q in data.get("domande", []):
             # una domanda malformata (es. il 35B locale che dimentica "criteri") si scarta, non fa fallire l'unità
             if not isinstance(q, dict) or any(not isinstance(q.get(k), str) for k in ("argomento", "tipo", "testo_md", "risposta_md")):
                 continue
             q.setdefault("criteri", []); q.setdefault("opzioni", []); q.setdefault("difficolta", 2); q.setdefault("corretta", None)
-            tid = ids.get(q["argomento"].strip().lower()) or fallback
+            tid = ids.get(q["argomento"].strip().lower(), fallback)
             if tid is None or q["tipo"] not in KINDS:
                 continue
             if q["tipo"] == "multipla":
@@ -399,7 +416,9 @@ def _store(unit: dict, course_id: int, data: dict, refs: dict) -> int:
             if cur.rowcount:
                 added += 1
             else:  # stessa domanda già presente (sospesa dalla rigenerazione): torna attiva
-                db.execute("UPDATE study_items SET suspended=0 WHERE origin_key=?", (key,))
+                db.execute("""UPDATE study_items SET suspended=0, topic_id=CASE WHEN topic_id IN (
+                                  SELECT id FROM study_topics WHERE course_id=? AND hidden=3
+                              ) THEN ? ELSE topic_id END WHERE origin_key=?""", (course_id, tid, key))
     return added
 
 

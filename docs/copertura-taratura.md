@@ -33,3 +33,6 @@ Sui dati veri `studyhub appunti` ha trovato 0 argomenti coperti su 6 corsi: la s
 
 ## Verifiche
 pytest completo, ruff, npm test, tsc. Nessun commit; non toccare il DB vero.
+
+Il riferimento contiene trascrizioni private. Per eseguire il test di taratura, imposta
+`STUDYHUB_COVERAGE_REFERENCE` sul percorso locale della fixture, fuori dai file versionati.

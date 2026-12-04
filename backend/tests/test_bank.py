@@ -116,7 +116,8 @@ def test_argomento_sconosciuto_va_al_primo_argomento(ambiente, db):
     assert topic == "A"
 
 
-def test_ristore_non_duplica_e_riattiva_le_domande(ambiente, db):
+@pytest.mark.parametrize("merged", [False, True])
+def test_ristore_non_duplica_e_riattiva_le_domande(ambiente, db, merged):
     inserisci_corso(db)
     u = _unita(db)
     db.commit()
@@ -124,10 +125,14 @@ def test_ristore_non_duplica_e_riattiva_le_domande(ambiente, db):
     assert bank._store(u, 1, dati, {}) == 1
     with session() as d:  # ci rispondo: ha uno storico, quindi non verrà cancellata
         d.execute("INSERT INTO study_attempts (item_id, score, created_at) VALUES (1, 1, 'x')")
+        if merged:
+            d.execute("INSERT INTO study_topics (id, course_id, name) VALUES (2, 1, 'Canonico')")
+            d.execute("UPDATE study_topics SET hidden=3, merged_into=2 WHERE id=1")
     assert bank._store(u, 1, dati, {}) == 0           # non è "nuova"...
     with session() as d:
         righe = _righe(d)
     assert len(righe) == 1 and righe[0]["suspended"] == 0   # ...ma resta attiva
+    assert righe[0]["topic_id"] == (2 if merged else 1)
 
 
 def test_rigenerazione_cancella_mai_usate_e_sospende_quelle_con_storico(ambiente, db):
@@ -154,6 +159,37 @@ def test_argomento_gia_esistente_retrodatato_se_visto_prima(ambiente, db):
     with session() as d:
         t = dict(d.execute("SELECT * FROM study_topics").fetchone())
     assert t["day"] == "2026-10-05" and t["unit_id"] == 2
+
+
+@pytest.mark.parametrize("target", ["catena", "ciclo", "eliminato"])
+def test_ristore_risolve_solo_accorpamenti_con_destinazione_attiva(db, target):
+    inserisci_corso(db)
+    unit = {**_unita(db, day="2026-10-01"), "ocr_source": True}
+    db.execute("INSERT INTO study_units (id, course_id, kind, ref_id, day) VALUES (2, 1, 'lezione', 2, '2026-11-01')")
+    db.executemany(
+        "INSERT INTO study_topics (id, course_id, name, hidden, unit_id, day) VALUES (?, 1, ?, ?, 2, '2026-11-01')",
+        [(1, "Limiti", 3), (2, "Limiti intermedi", 3), (3, "Limiti canonici", 0), (4, "Serie", 0)],
+    )
+    db.execute("UPDATE study_topics SET merged_into=2 WHERE id=1")
+    db.execute("UPDATE study_topics SET merged_into=? WHERE id=2", (1 if target == "ciclo" else 3,))
+    if target == "eliminato":
+        db.execute("DELETE FROM study_topics WHERE id=2")
+    db.commit()
+
+    added = bank._store(unit, 1, _dati(
+        _dom(testo="Domanda sui limiti", argomento="Limiti"),
+        _dom(testo="Domanda sulle serie", argomento="Serie"),
+        argomenti=("Limiti", "Serie"),
+    ), {})
+
+    expected = {"Domanda sulle serie": 4}
+    if target == "catena":
+        expected["Domanda sui limiti"] = 3
+    assert added == len(expected)
+    assert {row["prompt_md"]: row["topic_id"] for row in _righe(db)} == expected
+    assert {row[0] for row in db.execute("SELECT id FROM study_topics WHERE ocr_source=1")} == set(expected.values())
+    source = db.execute("SELECT day, unit_id FROM study_topics WHERE id=1").fetchone()
+    assert tuple(source) == ("2026-11-01", 2)
 
 
 def test_pesi_degli_argomenti(ambiente, db):
