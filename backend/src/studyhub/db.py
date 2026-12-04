@@ -27,6 +27,12 @@ _ADD_TOPIC_COVERAGE_SOURCE = "ALTER TABLE topic_coverage ADD COLUMN source TEXT 
 _ADD_STUDY_TOPIC_MERGED_INTO = (
     "ALTER TABLE study_topics ADD COLUMN merged_into INTEGER REFERENCES study_topics(id) ON DELETE SET NULL;"
 )
+# CFU che valgono per la sessione in corso: negli esami annuali da 12 a febbraio si fa solo il parziale (6).
+# Il limite vale fino all'appello del parziale (session_cfu_until), poi torna il corso intero.
+_ADD_COURSE_WORKLOAD_SESSION_CFU = (
+    "ALTER TABLE course_workload ADD COLUMN session_cfu INTEGER CHECK (session_cfu BETWEEN 1 AND 30); "
+    "ALTER TABLE course_workload ADD COLUMN session_cfu_until TEXT;"
+)
 
 MIGRATIONS = [
     """
@@ -628,6 +634,7 @@ MIGRATIONS = [
     );
     """,
     _ADD_STUDY_TOPIC_MERGED_INTO,
+    _ADD_COURSE_WORKLOAD_SESSION_CFU,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.
@@ -717,6 +724,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
             column[1] == "merged_into" for column in conn.execute("PRAGMA table_info(study_topics)")
         ):
             sql = sql.replace(_ADD_STUDY_TOPIC_MERGED_INTO, "")
+        if _ADD_COURSE_WORKLOAD_SESSION_CFU in sql and any(
+            column[1] == "session_cfu" for column in conn.execute("PRAGMA table_info(course_workload)")
+        ):
+            sql = sql.replace(_ADD_COURSE_WORKLOAD_SESSION_CFU, "")
         conn.executescript(f"BEGIN IMMEDIATE;\n{before}{sql}\nPRAGMA user_version = {i};\nCOMMIT;")
 
 

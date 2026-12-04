@@ -129,6 +129,13 @@ function WorkloadRow({ course }: { course: CourseWorkload }) {
         </Field>
         {!course.cfu_confermati && <Button variant="outline" type="button" disabled={save.isPending}
           aria-label={`Conferma CFU di ${course.nome}`} onClick={() => saveCfu(true)}>Conferma</Button>}
+        {(course.cfu > 6 || (course.cfu_sessione ?? course.cfu) < course.cfu) && <label className={`flex items-center gap-1 pb-2 ${studyMuted}`}
+          title="Esame annuale: in questa sessione si prepara solo il parziale (metà dei CFU)">
+          <input type="checkbox" aria-label={`Solo parziale · ${course.nome}`} disabled={save.isPending}
+            checked={(course.cfu_sessione ?? course.cfu) < course.cfu}
+            onChange={(event) => save.mutate({ cfu_sessione: event.currentTarget.checked ? Math.ceil(course.cfu / 2) : 0 })} />
+          Solo parziale
+        </label>}
       </div>
       <Field name={`Già preparato · ${hours.format(prep?.prep_percent ?? course.prep)}%${course.prep_dichiarata ? "" : " (stimato)"}`}>
         <input aria-label={`Già preparato · ${course.nome}`} className="w-full accent-current" type="range"

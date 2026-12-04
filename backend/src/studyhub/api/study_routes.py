@@ -109,6 +109,8 @@ class SkipDay(StrictBody):
 class WorkloadEdit(StrictBody):
     cfu: int | None = Field(default=None, ge=1, le=30, strict=True)
     prep_percent: int | None = Field(default=None, ge=0, le=100, strict=True)
+    # CFU della sessione in corso (parziale degli annuali); 0 toglie il limite.
+    cfu_sessione: int | None = Field(default=None, ge=0, le=30, strict=True)
 
     @model_validator(mode="after")
     def requires_change(self):
@@ -288,7 +290,7 @@ def unmark_topic_coverage(topic_id: Annotated[int, Path(gt=0, le=2**63 - 1)]):
 
 @router.put("/courses/{course_id}/workload", status_code=204, dependencies=CSRF)
 def edit_workload(course_id: Annotated[int, Path(gt=0)], body: WorkloadEdit):
-    _call(workload.save, course_id, body.cfu, body.prep_percent)
+    _call(workload.save, course_id, body.cfu, body.prep_percent, body.cfu_sessione)
     return Response(status_code=204)
 
 

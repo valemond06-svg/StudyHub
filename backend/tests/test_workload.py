@@ -1,4 +1,4 @@
-﻿import json
+import json
 from collections import Counter
 from datetime import date, timedelta
 from unittest.mock import Mock, call
@@ -31,8 +31,11 @@ def _guided(db, ambiente, cid, lid, duration, offset=0):
     )
 
 
-def _declare(db, cid, cfu, prep, at=None):
-    db.execute("INSERT INTO course_workload VALUES (?, ?, 1, ?, ?)", (cid, cfu, prep, at))
+def _declare(db, cid, cfu, prep, at=None, session_cfu=None, until=None):
+    db.execute(
+        """INSERT INTO course_workload (course_id, cfu, cfu_confirmed, prep_percent, prep_updated_at, session_cfu,
+                                        session_cfu_until)
+           VALUES (?, ?, 1, ?, ?, ?, ?)""", (cid, cfu, prep, at, session_cfu, until))
 
 
 def _topic(db, cid, tid, *, lid=None, weight=2, chapter=None, unit=None):
@@ -297,3 +300,31 @@ def test_put_validazione_modifica_parziale_evento_e_get(client, db, monkeypatch)
     assert result["courses"][0]["cfu"] == 9
     assert result["courses"][0]["cfu_confermati"] is True
     assert result["courses"][0]["prep_dichiarata"] is True
+
+
+def test_cfu_della_sessione_per_il_parziale_degli_annuali(client, db, monkeypatch):
+    inserisci_corso(db, 25706, stage="corrente")
+    inserisci_corso(db, 7, stage="corrente")
+    _declare(db, 7, 12, 50, session_cfu=6)
+    inserisci_corso(db, 8, stage="corrente")
+    _declare(db, 8, 12, 50, session_cfu=6, until=(TODAY - timedelta(days=1)).isoformat())  # parziale già passato
+    db.commit()
+    monkeypatch.setattr("studyhub.brain_events.send", Mock())
+
+    rows = {r["course_id"]: r for r in workload.summary(TODAY)["courses"]}
+    assert (rows[7]["cfu"], rows[7]["cfu_sessione"], rows[7]["budget_h"], rows[7]["restante_h"]) == (12, 6, 114, 57)
+    assert (rows[8]["cfu_sessione"], rows[8]["budget_h"]) == (12, 228)
+
+    url = "/api/courses/25706/workload"
+    assert client.put(url, json={"cfu_sessione": 31}).status_code == 422
+    db.execute("INSERT INTO exams (course_id, date) VALUES (25706, '2099-02-10')")
+    db.commit()
+    assert client.put(url, json={"cfu_sessione": 6}).status_code == 204
+    assert db.execute("SELECT session_cfu_until FROM course_workload WHERE course_id=25706").fetchone()[0] == "2099-02-10"
+    assert client.put(url, json={"prep_percent": 0}).status_code == 204  # non tocca i CFU della sessione
+    row = client.get("/api/plan/workload").json()["courses"]
+    row = next(r for r in row if r["course_id"] == 25706)
+    assert (row["cfu"], row["cfu_sessione"], row["budget_h"]) == (12, 6, 114)
+    assert client.put(url, json={"cfu_sessione": 0}).status_code == 204  # 0 = tutto il corso
+    row = next(r for r in client.get("/api/plan/workload").json()["courses"] if r["course_id"] == 25706)
+    assert (row["cfu_sessione"], row["budget_h"]) == (12, 228)

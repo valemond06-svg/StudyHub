@@ -83,6 +83,8 @@ export interface CourseWorkload {
   nome: string
   esame: string | null
   cfu: number
+  /** CFU che contano in questa sessione (metà negli annuali con solo il parziale) */
+  cfu_sessione?: number
   cfu_confermati: boolean
   prep: number
   prep_dichiarata: boolean
@@ -101,6 +103,8 @@ export interface Workload {
 export interface WorkloadEdit {
   cfu?: number
   prep_percent?: number
+  /** 0 = tutto il corso */
+  cfu_sessione?: number
 }
 
 export interface TopicCoverage {

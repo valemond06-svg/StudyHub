@@ -7,7 +7,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from math import ceil, floor, isfinite
 from sqlite3 import Connection
 
@@ -66,28 +66,42 @@ def _default_prep(stage: str, today: date, lesson_days: list[date | None]) -> fl
     return 0
 
 
-def save(course_id: int, cfu: int | None, prep_percent: int | None) -> None:
+def save(course_id: int, cfu: int | None, prep_percent: int | None, session_cfu: int | None = None) -> None:
     with session() as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM courses WHERE id=?", (course_id,)).fetchone():
             raise LookupError("Corso non trovato")
-        save_declaration(db, course_id, cfu, prep_percent)
+        save_declaration(db, course_id, cfu, prep_percent, session_cfu)
     brain_events.send("studyhub.carico_aggiornato", {"course_id": course_id})
 
 
-def save_declaration(db: Connection, course_id: int, cfu: int | None, prep_percent: int | None) -> None:
+def save_declaration(db: Connection, course_id: int, cfu: int | None, prep_percent: int | None,
+                     session_cfu: int | None = None) -> None:
+    """session_cfu: CFU da preparare in questa sessione (parziale degli annuali); 0 = tutto il corso."""
     default_cfu, confirmed = _default_cfu(course_id)
     now = datetime.now().astimezone().isoformat()
+    until = None
+    if session_cfu:
+        # Il parziale si riferisce al prossimo appello; senza appello noto vale per circa una sessione.
+        today = date.today().isoformat()
+        until = db.execute("SELECT MIN(date) FROM exams WHERE course_id=? AND date >= ?",
+                           (course_id, today)).fetchone()[0]
+        until = (until or (date.today() + timedelta(days=120)).isoformat())[:10]
     db.execute(
-        """INSERT INTO course_workload (course_id, cfu, cfu_confirmed, prep_percent, prep_updated_at)
-           VALUES (?, ?, ?, ?, ?)
+        """INSERT INTO course_workload (course_id, cfu, cfu_confirmed, prep_percent, prep_updated_at, session_cfu,
+                                       session_cfu_until)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(course_id) DO UPDATE SET
              cfu=COALESCE(?, course_workload.cfu),
              cfu_confirmed=CASE WHEN ? IS NULL THEN course_workload.cfu_confirmed ELSE 1 END,
              prep_percent=COALESCE(excluded.prep_percent, course_workload.prep_percent),
-             prep_updated_at=COALESCE(excluded.prep_updated_at, course_workload.prep_updated_at)""",
+             prep_updated_at=COALESCE(excluded.prep_updated_at, course_workload.prep_updated_at),
+             session_cfu=CASE WHEN ? IS NULL THEN course_workload.session_cfu ELSE excluded.session_cfu END,
+             session_cfu_until=CASE WHEN ? IS NULL THEN course_workload.session_cfu_until
+                                    ELSE excluded.session_cfu_until END""",
         (course_id, default_cfu if cfu is None else cfu, cfu is not None or confirmed,
-         prep_percent, now if prep_percent is not None else None, cfu, cfu),
+         prep_percent, now if prep_percent is not None else None, session_cfu or None, until,
+         cfu, cfu, session_cfu, session_cfu),
     )
 
 
@@ -428,9 +442,14 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         )]
         if prep is None:
             prep = _default_prep(course["stage"], today, [row["day"] for row in lessons])
-        budget = cfu * 19 * 60
+        # Annuali con solo il parziale in questa sessione: si conta la parte d'esame, non tutto il corso.
+        limit = declaration["session_cfu"] if declaration else None
+        if limit and declaration["session_cfu_until"] and declaration["session_cfu_until"][:10] < today.isoformat():
+            limit = None  # appello del parziale passato: si torna all'esame intero
+        session_cfu = min(cfu, limit or cfu)
+        budget = session_cfu * 19 * 60
         initial = budget * (1 - prep / 100)
-        minimum = cfu * 2 * 60
+        minimum = session_cfu * 2 * 60
         remaining = max(minimum, initial - credits[cid])
         topics = [dict(row) for row in db.execute(
             """SELECT t.id, t.name, t.weight, t.lecture_id, t.chapter, t.unit_id, u.title AS unit_title
@@ -449,7 +468,7 @@ def calculate(db: Connection, today: date, courses: dict, exams: list[dict], sta
         total += remaining
         results.append({
             "course_id": cid, "nome": course_name(course), "esame": exam["date"] if exam else None,
-            "cfu": cfu, "cfu_confermati": confirmed, "prep": round(prep, 2), "prep_dichiarata": declared,
+            "cfu": cfu, "cfu_sessione": session_cfu, "cfu_confermati": confirmed, "prep": round(prep, 2), "prep_dichiarata": declared,
             "budget_h": budget / 60, "crediti_h": round(credits[cid] / 60, 2), "restante_h": round(remaining / 60, 2),
             "ripartizione": {label: round(minutes[kind] / 60, 2) for kind, label in BREAKDOWN.items()},
             "appunti": {"documenti": len(notes_pages), "pagine": sum(notes_pages.values()),

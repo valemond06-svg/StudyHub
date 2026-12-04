@@ -132,7 +132,7 @@ def test_duplicati_crediti_inclusivi_e_teoria(db, client, notes_pdf):
     assert "teoria:1:1" not in items
     assert {"teoria:1:2", "esercizi:1:1", "esercizi:1:2"} <= items
 
-    db.execute("INSERT INTO course_workload VALUES (1, 6, 1, 50, '2026-12-04T21:59:00+01:00')")
+    db.execute("INSERT INTO course_workload (course_id, cfu, cfu_confirmed, prep_percent, prep_updated_at) VALUES (1, 6, 1, 50, '2026-12-04T21:59:00+01:00')")
     db.commit()
     info, = client.get("/api/plan/workload").json()["courses"]
     assert info["appunti"] == {"documenti": 2, "pagine": 3, "argomenti_coperti": 1, "crediti_h": 0.67}
