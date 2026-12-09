@@ -90,6 +90,29 @@ def _options(item: dict) -> list[str] | None:
     return None
 
 
+# Domande che rimandano a una slide, a una pagina o a un testo: senza quel materiale davanti non misurano la
+# preparazione, quindi restano nello studio normale ma non entrano nel test.
+CONTEXT_REFERENCE = re.compile(
+    r"\b(?:a|alla|di|della|nella|in)\s+pagina\s+\d+|\bp(?:ag)?\.\s?\d+|\bslide\b|\blucid[oi]\b|\bdel\s+testo\b"
+    r"|\bsecondo\s+quanto\s+presentato\b|\bpresentat[ao]\s+(?:a|in|nella)\s+lezione\b",
+    re.IGNORECASE,
+)
+
+
+def _fair(item: dict) -> bool:
+    """Esclude dal test le domande chiuse che si indovinano senza sapere la materia."""
+    text = " ".join([item["prompt_md"], *(item["choices"] or [])])
+    if CONTEXT_REFERENCE.search(text):
+        return False
+    if item["kind"] != "multipla":
+        return True
+    lengths = [len(choice.strip()) for choice in item["choices"]]
+    right = lengths.pop(item["correct"])
+    longest_wrong = max(lengths)
+    # La giusta molto più lunga delle altre è un indizio che gonfia il punteggio.
+    return not (right >= 1.5 * longest_wrong and right - longest_wrong >= 15)
+
+
 def _prompt_key(row) -> tuple:
     return row["kind"], " ".join(row["prompt_md"].casefold().split())
 
@@ -118,7 +141,7 @@ def _items(db, course_id: int, topics: list[dict], answers: list[dict]) -> tuple
         if item["kind"] == "esercizio":
             if written and item["answer_md"].strip():
                 exercises.append(item)
-        elif item["choices"] and item["correct"] in range(len(item["choices"])):
+        elif item["choices"] and item["correct"] in range(len(item["choices"])) and _fair(item):
             closed.append(item)
             seen.add(key)
     return closed, exercises

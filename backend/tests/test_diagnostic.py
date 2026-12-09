@@ -89,6 +89,28 @@ def test_titoli_con_indici_diversi_restano_separati(db, first, second):
     assert [topic["aliases"] for topic in diagnostic._topics(db, 1)] == [[1], [2]]
 
 
+def test_domande_con_indizi_o_rimandi_restano_fuori_dal_test(db):
+    inserisci_corso(db)
+    db.execute("INSERT INTO study_units (id, course_id, kind, ref_id) VALUES (1, 1, 'lezione', 1)")
+    db.execute("INSERT INTO study_topics (id, course_id, name, chapter, unit_id) VALUES (1, 1, 'Gauss', 'Campi', 1)")
+    lunga = "Perché si sceglie una superficie su cui il campo è costante e parallelo alla normale"
+    for prompt, options, correct in (
+        ("Domanda equa sul flusso del campo", ["Uno", "Due", "Tre", "Quattro"], 2),
+        ("Perché si usa la legge di Gauss?", ["Sempre nullo", "Indipendente", "Al centro", lunga], 3),
+        ("Nella dimostrazione a pagina 25, quale passaggio serve?", ["A", "B", "C", "D"], 0),
+        ("Secondo le slide del corso, cosa vale?", ["A", "B", "C", "D"], 1),
+        ("Il flusso dipende dalla superficie (p. 12)?", None, 0),
+        ("Con pagine di 4 KB e paginazione a due livelli, quante voci?", ["512", "1024", "2048", "4096"], 1),
+    ):
+        db.execute(
+            """INSERT INTO study_items (course_id, unit_id, topic_id, kind, difficulty, prompt_md, options, correct,
+               answer_md) VALUES (1, 1, 1, ?, 2, ?, ?, ?, '')""",
+            ("multipla" if options else "vero_falso", prompt, json.dumps(options), correct),
+        )
+    closed, _ = diagnostic._items(db, 1, diagnostic._topics(db, 1), [])
+    assert [item["prompt_md"][:12] for item in closed] == ["Domanda equa", "Con pagine d"]
+
+
 def _bank(db, copies=14, written=False):
     inserisci_corso(db, 1, stage="corrente")
     db.execute("INSERT INTO study_units (id, course_id, kind, ref_id) VALUES (1, 1, 'lezione', 1)")
