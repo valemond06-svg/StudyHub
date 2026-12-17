@@ -31,18 +31,34 @@ interface ReviewStats {
   totalReviews: number
 }
 
-export function FlashcardReviewModal({
+function newAttemptId() {
+  // getRandomValues funziona anche sulla LAN via HTTP.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("")
+}
+
+export function FlashcardReviewModal(props: FlashcardReviewModalProps) {
+  if (!props.isOpen) return null
+  const cards = Array.isArray(props.cards) ? props.cards : []
+  return <ReviewSession key={cards.map(card => card.id).join(",")} {...props} cards={cards} />
+}
+
+function ReviewSession({
   isOpen,
   onClose,
   cards,
   onSessionComplete,
 }: FlashcardReviewModalProps) {
   // Session queue state
-  const [queue, setQueue] = useState<Flashcard[]>([])
-  const [initialTotal, setInitialTotal] = useState<number>(0)
+  const [queue, setQueue] = useState<Flashcard[]>(() => [...cards])
+  const initialTotal = cards.length
   const [isFlipped, setIsFlipped] = useState<boolean>(false)
   const [showConfirmExit, setShowConfirmExit] = useState<boolean>(false)
-  const [isCompleted, setIsCompleted] = useState<boolean>(false)
+  const isCompleted = queue.length === 0
+  const submitting = useRef(false)
+  const [attemptId, setAttemptId] = useState(newAttemptId)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
 
   // Tracking metrics
   const [completedCardIds, setCompletedCardIds] = useState<Set<number>>(new Set())
@@ -58,49 +74,19 @@ export function FlashcardReviewModal({
 
   // Elapsed timer
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0)
-  const timerRef = useRef<number | null>(null)
-
-  // Initialize session whenever modal opens with cards
+  const notified = useRef(false)
   useEffect(() => {
-    if (isOpen) {
-      const validCards = cards && Array.isArray(cards) ? [...cards] : []
-      setQueue(validCards)
-      setInitialTotal(validCards.length)
-      setIsFlipped(false)
-      setShowConfirmExit(false)
-      setIsCompleted(validCards.length === 0)
-      setCompletedCardIds(new Set())
-      setAgainCardIds(new Set())
-      setFirstAttemptCorrect(0)
-      setStats({ again: 0, hard: 0, good: 0, easy: 0, totalReviews: 0 })
-      setElapsedSeconds(0)
+    if (isCompleted) return
+    const timer = window.setInterval(() => setElapsedSeconds(prev => prev + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [isCompleted])
 
-      timerRef.current = window.setInterval(() => {
-        setElapsedSeconds((prev) => prev + 1)
-      }, 1000)
-    } else {
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = null
-      }
-    }
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = null
-      }
-    }
-  }, [isOpen, cards])
-
-  // Stop timer when completed
   useEffect(() => {
-    if (isCompleted && timerRef.current) {
-      clearInterval(timerRef.current)
-      timerRef.current = null
+    if (isCompleted && initialTotal > 0 && !notified.current) {
+      notified.current = true
       onSessionComplete?.()
     }
-  }, [isCompleted, onSessionComplete])
+  }, [initialTotal, isCompleted, onSessionComplete])
 
   // Current card being reviewed
   const currentCard = queue[0] || null
@@ -114,15 +100,23 @@ export function FlashcardReviewModal({
 
   // Handle rating submission
   const handleRating = useCallback(
-    async (rating: 1 | 2 | 3 | 4) => {
-      if (!currentCard || !isFlipped) return
-
+    async (selectedRating: 1 | 2 | 3 | 4) => {
+      if (!currentCard || !isFlipped || submitting.current) return
       const cardId = currentCard.id
-
-      // Optimistic API review call (non-blocking)
-      api.reviewFlashcard(cardId, rating).catch((err) => {
-        console.error(`Errore nel salvataggio della review per la carta ${cardId}:`, err)
-      })
+      submitting.current = true
+      setSaving(true)
+      setSaveError(false)
+      let rating: number
+      try {
+        const result = await api.reviewFlashcard(cardId, selectedRating, attemptId)
+        rating = result.rating
+      } catch {
+        setSaveError(true)
+        return
+      } finally {
+        submitting.current = false
+        setSaving(false)
+      }
 
       // Track first attempt performance (if never seen before in this session)
       const isFirstAttempt = !completedCardIds.has(cardId) && !againCardIds.has(cardId)
@@ -140,7 +134,8 @@ export function FlashcardReviewModal({
         totalReviews: prev.totalReviews + 1,
       }))
 
-      // Reset flip state for the upcoming card
+      // Solo un voto confermato apre un nuovo tentativo, anche se ricompare la stessa carta.
+      if (rating === 1 || queue.length > 1) setAttemptId(newAttemptId())
       setIsFlipped(false)
 
       if (rating === 1) {
@@ -153,16 +148,10 @@ export function FlashcardReviewModal({
       } else {
         // Card mastered for this session: Remove from queue
         setCompletedCardIds((prev) => new Set(prev).add(cardId))
-        setQueue((prevQueue) => {
-          const nextQueue = prevQueue.slice(1)
-          if (nextQueue.length === 0) {
-            setIsCompleted(true)
-          }
-          return nextQueue
-        })
+        setQueue(prevQueue => prevQueue.slice(1))
       }
     },
-    [currentCard, isFlipped, completedCardIds, againCardIds]
+    [currentCard, isFlipped, completedCardIds, againCardIds, attemptId, queue.length]
   )
 
   // Handle keyboard shortcuts
@@ -170,6 +159,7 @@ export function FlashcardReviewModal({
     if (!isOpen) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return
       // If modal exit confirmation is displayed
       if (showConfirmExit) {
         if (e.key === "Escape") {
@@ -188,6 +178,8 @@ export function FlashcardReviewModal({
         }
         return
       }
+
+      if (submitting.current) return
 
       // Space or Enter flips the card
       if (e.code === "Space" || e.key === "Enter") {
@@ -472,6 +464,10 @@ export function FlashcardReviewModal({
       {!isCompleted && currentCard && (
         <footer className="border-t border-neutral-200/80 dark:border-neutral-800/80 bg-white/70 dark:bg-neutral-950/70 p-4 sm:p-6 backdrop-blur-sm">
           <div className="max-w-2xl mx-auto">
+            {saving && <p role="status">Salvataggio in corso…</p>}
+            {saveError && <p className="mb-2 text-sm text-red-600" role="alert">
+              Salvataggio non confermato. Controlla la connessione e riprova.
+            </p>}
             {!isFlipped ? (
               /* Turn Card Button */
               <Button
@@ -490,6 +486,7 @@ export function FlashcardReviewModal({
                 {/* 1 - Di nuovo (Again) */}
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => handleRating(1)}
                   className={cn(
                     "flex flex-col items-center justify-center p-3 rounded-2xl border transition-all duration-150 cursor-pointer",
@@ -511,6 +508,7 @@ export function FlashcardReviewModal({
                 {/* 2 - Difficile (Hard) */}
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => handleRating(2)}
                   className={cn(
                     "flex flex-col items-center justify-center p-3 rounded-2xl border transition-all duration-150 cursor-pointer",
@@ -532,6 +530,7 @@ export function FlashcardReviewModal({
                 {/* 3 - Bene (Good) */}
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => handleRating(3)}
                   className={cn(
                     "flex flex-col items-center justify-center p-3 rounded-2xl border transition-all duration-150 cursor-pointer",
@@ -553,6 +552,7 @@ export function FlashcardReviewModal({
                 {/* 4 - Facile (Easy) */}
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => handleRating(4)}
                   className={cn(
                     "flex flex-col items-center justify-center p-3 rounded-2xl border transition-all duration-150 cursor-pointer",
@@ -587,7 +587,8 @@ export function FlashcardReviewModal({
               </h3>
             </div>
             <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-              Hai ancora <strong>{queue.length}</strong> carte in coda. I voti assegnati finora sono già stati registrati con l'algoritmo FSRS.
+              Hai ancora <strong>{queue.length}</strong> carte in coda.{" "}
+              {saving || saveError ? "Il salvataggio dell’ultimo voto non è confermato." : "I voti precedenti sono stati salvati."}
             </p>
             <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 justify-end">
               <Button

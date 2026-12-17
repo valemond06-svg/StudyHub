@@ -29,8 +29,8 @@ export function StudyTok() {
 
   const [currentIndex, setCurrentIndex] = useState(0)
   const [viewedPills, setViewedPills] = useState<Set<number>>(new Set([0]))
-  const [showSpeedbump, setShowSpeedbump] = useState(false)
-  const [lastSpeedbumpMilestone, setLastSpeedbumpMilestone] = useState(0)
+  const [dismissedAt, setDismissedAt] = useState(0)
+  const showSpeedbump = viewedPills.size > dismissedAt && viewedPills.size % 5 === 0
 
   const containerRef = useRef<HTMLDivElement | null>(null)
 
@@ -54,19 +54,10 @@ export function StudyTok() {
 
   const shorts = useMemo(() => diversifyFeed(feedData?.shorts ?? []), [feedData])
 
-  // Check anti-doomscrolling speedbump whenever viewed count changes
-  useEffect(() => {
-    const count = viewedPills.size
-    if (count > 0 && count % 5 === 0 && count !== lastSpeedbumpMilestone) {
-      setShowSpeedbump(true)
-      setLastSpeedbumpMilestone(count)
-    }
-  }, [viewedPills.size, lastSpeedbumpMilestone])
-
   // Mark index as viewed when navigating
   const goToIndex = useCallback(
     (index: number) => {
-      if (index < 0 || index >= shorts.length) return
+      if (showSpeedbump || index < 0 || index >= shorts.length) return
       setCurrentIndex(index)
       setViewedPills((prev) => {
         const next = new Set(prev)
@@ -82,7 +73,7 @@ export function StudyTok() {
         }
       }
     },
-    [shorts.length]
+    [shorts.length, showSpeedbump]
   )
 
   const handleNext = useCallback(() => {
@@ -121,6 +112,7 @@ export function StudyTok() {
     }
     setCurrentIndex(0)
     setViewedPills(new Set([0]))
+    setDismissedAt(0)
   }
 
   const currentShort = shorts[currentIndex]
@@ -174,6 +166,7 @@ export function StudyTok() {
               refetch()
               setCurrentIndex(0)
               setViewedPills(new Set([0]))
+              setDismissedAt(0)
             }}
             disabled={isRefetching}
             className="h-8.5 px-2.5 rounded-xl text-xs gap-1.5"
@@ -291,7 +284,7 @@ export function StudyTok() {
                 Dosso Anti-Doomscrolling
               </Badge>
               <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-50">
-                Hai visto {lastSpeedbumpMilestone} pillole!
+                Hai visto {viewedPills.size} pillole!
               </h2>
               <p className="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed">
                 Ottimo ripasso dei concetti chiave. Il consumo passivo è utile per rinfrescare le idee, ma una sessione di studio attiva fissa i contenuti per l'esame.
@@ -302,7 +295,7 @@ export function StudyTok() {
               <Button
                 type="button"
                 onClick={() => {
-                  setShowSpeedbump(false)
+                  setDismissedAt(viewedPills.size)
                   if (currentShort) {
                     navigate(`/studio/${currentShort.course_id}?topic=${currentShort.topic_id}`)
                   } else {
@@ -318,7 +311,7 @@ export function StudyTok() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setShowSpeedbump(false)}
+                onClick={() => setDismissedAt(viewedPills.size)}
                 className="w-full sm:w-auto h-11 rounded-xl text-neutral-700 dark:text-neutral-300"
               >
                 Continua nel feed

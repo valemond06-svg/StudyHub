@@ -1,10 +1,12 @@
 import json
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fsrs import Card
 
 from conftest import inserisci_corso
+from studyhub import db as dbmod
 from studyhub.db import session
 from studyhub.study import flashcards as fc
 
@@ -110,6 +112,49 @@ def test_review_sposta_la_scadenza_e_registra_il_voto(ambiente, db):
         rev = d.execute("SELECT rating FROM reviews WHERE card_id=?", (cid,)).fetchall()
     assert [r[0] for r in rev] == [3]
     assert fc.stats()["ripassate_oggi"] == 1
+
+
+def test_migrazione_tentativi_conserva_le_review_storiche(ambiente, monkeypatch):
+    migrations = dbmod.MIGRATIONS
+    version = next(i for i, sql in enumerate(migrations) if "ALTER TABLE reviews ADD COLUMN attempt_id" in sql)
+    with monkeypatch.context() as old:
+        old.setattr(dbmod, "MIGRATIONS", migrations[:version])
+        with session() as db:
+            inserisci_corso(db)
+            card = _nuova_carta(db)
+            db.executemany("INSERT INTO reviews (card_id, rating, reviewed_at) VALUES (?, ?, '2026-12-15')",
+                           [(card, 1), (card, 3)])
+
+    with session() as db:
+        rows = db.execute("SELECT rating, attempt_id, result FROM reviews ORDER BY id")
+        assert [tuple(row) for row in rows] == [(1, None, None), (3, None, None)]
+        insert = "INSERT INTO reviews (card_id, rating, reviewed_at, attempt_id) VALUES (?, 3, '2026-12-17', 'x')"
+        db.execute(insert, (card,))
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+            db.execute(insert, (card,))
+
+
+def test_retry_review_restituisce_esito_originale_senza_riapplicare_fsrs(client, db, monkeypatch):
+    inserisci_corso(db)
+    a, b = _nuova_carta(db, "a"), _nuova_carta(db, "b")
+    db.commit()
+
+    def vote(card_id, rating, attempt_id):
+        response = client.post(f"/api/flashcards/{card_id}/review",
+                               json={"rating": rating, "attempt_id": attempt_id})
+        assert response.status_code == 200
+        return response.json()
+
+    original = vote(a, 1, "primo")
+    assert original["rating"] == 1
+    assert vote(a, 1, "primo") == original
+    assert vote(a, 4, "secondo")["rating"] == 4
+    assert vote(b, 3, "primo")["rating"] == 3
+    before = db.execute("SELECT fsrs FROM flashcards WHERE id=?", (a,)).fetchone()[0]
+    monkeypatch.setattr(fc.scheduler, "review_card", lambda *_: pytest.fail("FSRS applicato due volte"))
+    assert vote(a, 3, "primo") == original
+    assert db.execute("SELECT fsrs FROM flashcards WHERE id=?", (a,)).fetchone()[0] == before
+    assert db.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 3
 
 
 def test_review_again_torna_prima_di_easy(ambiente, db):

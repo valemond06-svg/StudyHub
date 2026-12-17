@@ -593,6 +593,7 @@ class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     rating: int
+    attempt_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
 
 
 @app.post("/api/flashcards/{card_id}/review")
@@ -601,7 +602,7 @@ def card_review(card_id: int, body: Review, _csrf: None = Depends(csrf_protect),
     if body.rating not in (1, 2, 3, 4):
         raise HTTPException(400, "rating 1-4")
     try:
-        return flashcards.review(card_id, body.rating)
+        return flashcards.review(card_id, body.rating, body.attempt_id)
     except KeyError:
         raise HTTPException(404)
     except ValueError as e:

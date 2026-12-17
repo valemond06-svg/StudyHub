@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from ..config import LOCAL_DIR
@@ -79,8 +80,20 @@ def _save_usage(data: dict) -> None:
     os.replace(tmp, USAGE_FILE)
 
 
+def scheduled_pause() -> float | None:
+    try:
+        until = datetime.fromisoformat((LOCAL_DIR / "claude-pause.txt").read_text("utf8").strip()).timestamp()
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError, OverflowError):
+        return time.time() + 900
+    return until if until > time.time() else None
+
+
 def paused_until() -> float | None:
     """Fino a quando la finestra Pro è piena (epoch), o None se si può lavorare."""
+    if pause := scheduled_pause():
+        return pause
     u = last_usage()
     util, resets = u.get("utilization"), u.get("resets_at")
     if util is not None and util >= STOP_AT_UTILIZATION and resets and resets > time.time():
@@ -89,6 +102,8 @@ def paused_until() -> float | None:
 
 
 def check_budget() -> None:
+    if pause := scheduled_pause():
+        raise RateLimited(f"Claude sospeso fino al {datetime.fromtimestamp(pause):%d/%m %H:%M}")
     u = last_usage()
     util, resets = u.get("utilization"), u.get("resets_at")
     if util is not None and util >= STOP_AT_UTILIZATION and resets and resets > time.time():

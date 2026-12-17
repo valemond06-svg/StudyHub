@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api, type GuidedMoment } from "@/lib/api"
 import { studyApi } from "@/lib/api-study"
+import { PlanBlockRow } from "@/components/study/PlanBlockRow"
 import { Guidata } from "../Guidata"
 
 vi.mock("@/lib/api", async (original) => {
@@ -11,7 +12,10 @@ vi.mock("@/lib/api", async (original) => {
   return { ...actual, api: { getGuidedLesson: vi.fn(), getLecture: vi.fn(), checkGuidedQuaderno: vi.fn(), renderPdfPages: vi.fn() } }
 })
 
-vi.mock("@/lib/api-study", () => ({ studyApi: { createNote: vi.fn() } }))
+vi.mock("@/lib/api-study", () => ({
+  workloadKey: ["workload"],
+  studyApi: { createNote: vi.fn(), markDone: vi.fn(), undoDone: vi.fn() },
+}))
 
 const moment: GuidedMoment = {
   titolo: "Primo momento",
@@ -64,7 +68,40 @@ async function openNotebook() {
   )
   fireEvent.click(await screen.findByRole("button", { name: "Inizia" }))
   fireEvent.click(screen.getByRole("button", { name: "Quaderno" }))
+  return client
 }
+
+describe("Copertura degli argomenti della guidata", () => {
+  const key = ["study-topic-coverage", 7]
+
+  it("invalida la copertura alla fine della lezione", async () => {
+    const client = await openNotebook()
+    client.setQueryData(key, [])
+    fireEvent.click(screen.getByRole("button", { name: "Fine" }))
+    fireEvent.click(screen.getByRole("button", { name: "Segna come fatta" }))
+    await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true))
+    expect(studyApi.markDone).toHaveBeenCalledOnce()
+  })
+
+  it.each([false, true])("invalida la copertura dal piano con done=%s", async (done) => {
+    const client = new QueryClient()
+    client.setQueryData(key, [])
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <PlanBlockRow block={{
+            id: "8", item_id: "guidata:8", date: "2026-12-17", start: null, end: null,
+            minutes: 20, course: "Analisi", course_id: 7, kind: "guidata", title: "Derivate",
+            link: "/lezione/8/guidata", done,
+          }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: done ? "Annulla" : "Fatto" }))
+    await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true))
+    expect(done ? studyApi.undoDone : studyApi.markDone).toHaveBeenCalledOnce()
+  })
+})
 
 describe("Quaderno della Lezione Guidata", () => {
   it("verifica foto e appunti e salva consegna, appunti e feedback nel Quaderno", async () => {

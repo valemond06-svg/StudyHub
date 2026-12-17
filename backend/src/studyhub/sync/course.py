@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from html import unescape
 from pathlib import Path
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from markdownify import markdownify
 from rich.console import Console
@@ -58,6 +59,15 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _rel_link(path: Path, base: Path) -> str:
+    """Link relativo a `base`; se il file sta altrove (sezione rinumerata dal docente) usa un percorso con `..`."""
+    try:
+        rel = path.relative_to(base).as_posix()
+    except ValueError:
+        rel = os.path.relpath(path, base).replace("\\", "/")
+    return quote(rel, safe="/")
 
 
 class CourseSync:
@@ -160,7 +170,7 @@ class CourseSync:
             self._scan_panopto(html, mod["name"], mod["id"])
             md = html_to_md(html)
             for name, path in locals_by_name.items():
-                rel = path.relative_to(base).as_posix()
+                rel = _rel_link(path, base)
                 md = re.sub(r"\]\([^)]*?" + re.escape(name) + r"[^)]*\)", f"]({rel})", md)
                 md = re.sub(r"\]\([^)]*?" + re.escape(name.replace(" ", "%20")) + r"[^)]*\)", f"]({rel})", md)
             chapters.append(md)
@@ -220,7 +230,7 @@ class CourseSync:
                 dest = base.joinpath(*sub, safe_name(unquote(c["filename"])))
                 saved.append(self._fetch_file(c, dest, mod["id"]))
             if saved:
-                links = ", ".join(f"[{p.name}]({p.relative_to(sdir).as_posix().replace(' ', '%20')})" for p in saved)
+                links = ", ".join(f"[{p.name}]({_rel_link(p, sdir)})" for p in saved)
                 entry += f" → {links}"
         lines.append(entry)
         if desc_md:

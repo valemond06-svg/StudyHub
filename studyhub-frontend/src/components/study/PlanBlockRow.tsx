@@ -15,6 +15,7 @@ export function PlanBlockRow({ block }: { block: ScheduledBlock }) {
     onSuccess: () => Promise.all([
       client.invalidateQueries({ queryKey: scheduledPlanKey }),
       client.invalidateQueries({ queryKey: workloadKey }),
+      client.invalidateQueries({ queryKey: ["study-topic-coverage"] }),
     ]),
   })
   const url = /^\/(?![/\\])/.test(block.link) ? new URL(block.link, window.location.origin) : null

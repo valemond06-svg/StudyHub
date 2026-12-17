@@ -164,6 +164,7 @@ async function requestResponse(path: string, options: RequestInit = {}): Promise
   // Add CSRF token for mutating requests
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     const csrfToken = await ensureCsrfToken()
+    options.signal?.throwIfAborted()
     if (csrfToken) {
       headers["X-CSRF-Token"] = csrfToken
     }
@@ -373,8 +374,25 @@ export const api = {
     })),
   importFlashcards: (course_id?: number) =>
     request<{ added: number }>(`/api/flashcards/import${q({ course_id })}`, { method: "POST" }),
-  reviewFlashcard: (id: number, rating: number) =>
-    request<any>(`/api/flashcards/${id}/review`, { method: "POST", body: JSON.stringify({ rating }) }),
+  reviewFlashcard: async (id: number, rating: number, attemptId: string) => {
+    const controller = new AbortController()
+    // Il limite comprende l'attesa del token CSRF condiviso con le altre richieste.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort()
+        reject(controller.signal.reason)
+      }, 15_000)
+    })
+    try {
+      const review = request<{ due: string; state: number; rating: number }>(`/api/flashcards/${id}/review`, {
+        method: "POST", body: JSON.stringify({ rating, attempt_id: attemptId }), signal: controller.signal,
+      })
+      return await Promise.race([review, timeout])
+    } finally {
+      clearTimeout(timer)
+    }
+  },
   exportAnki: (courseId?: number) => downloadFile(`/api/flashcards/anki.tsv${q({ course_id: courseId })}`, "studyhub_flashcards.tsv"),
   exportAnkiApkg: (courseId?: number) => downloadFile(`/api/flashcards/anki.apkg${q({ course_id: courseId })}`, "studyhub_flashcards.apkg"),
   getFlashcardStats: (course_id?: number) => request<any>(`/api/flashcards/stats${q({ course_id })}`),

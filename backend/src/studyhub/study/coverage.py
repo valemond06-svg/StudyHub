@@ -203,7 +203,8 @@ def set_manual(topic_id: int, covered: bool) -> None:
         if covered:
             db.execute(
                 """INSERT INTO topic_coverage_manual (topic_id, covered_on) VALUES (?, ?)
-                   ON CONFLICT(topic_id) DO NOTHING""", (topic_id, date.today().isoformat()),
+                   ON CONFLICT(topic_id) DO UPDATE SET note=NULL
+                   WHERE topic_coverage_manual.note LIKE 'plan:guidata:%'""", (topic_id, date.today().isoformat()),
             )
         else:
             db.execute("DELETE FROM topic_coverage_manual WHERE topic_id=?", (topic_id,))

@@ -115,6 +115,8 @@ def cloud_status(name: str, observed: dict, errors=(), *, usage: dict | None = N
         if age is not None and age > STALE_NEGATIVE_S:
             code = "unverified"
     if name == "claude":
+        if pause := claude_runner.scheduled_pause():
+            return provider_state("quota_exceeded", checked_at, pause)
         usage = usage or {}
         reset = usage.get("resets_at")
         utilization = usage.get("utilization")

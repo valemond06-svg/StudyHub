@@ -306,7 +306,8 @@ def _loop() -> None:
             _resume_if_due()
             while state["paused_reason"] is None:
                 try:
-                    check_budget()
+                    if settings.extra.get("ai_provider", "auto") == "claude":
+                        check_budget()
                 except RateLimited as e:
                     _pause(str(e))
                     break

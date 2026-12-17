@@ -36,6 +36,55 @@ describe("API sessioni (blocco 3)", () => {
 })
 
 describe("API flashcard", () => {
+  it("interrompe un voto senza risposta dopo 15 secondi", async () => {
+    vi.useFakeTimers()
+    try {
+      setCsrfToken("t")
+      const fetch = vi.fn((_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise<Response>((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason))
+        }),
+      )
+      vi.stubGlobal("fetch", fetch)
+      const rejected = expect(api.reviewFlashcard(101, 3, "primo")).rejects.toMatchObject({ name: "AbortError" })
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(fetch.mock.calls[0][1].signal.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await rejected
+      expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("non invia il voto se il token CSRF arriva dopo il timeout", async () => {
+    vi.useFakeTimers()
+    try {
+      const fetch = vi.fn(() => new Promise<Response>(resolve => {
+        setTimeout(() => resolve(Response.json({ csrf_token: "t" })), 16_000)
+      }))
+      vi.stubGlobal("fetch", fetch)
+      const rejected = expect(api.reviewFlashcard(101, 3, "primo")).rejects.toMatchObject({ name: "AbortError" })
+      await vi.advanceTimersByTimeAsync(15_000)
+      await rejected
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(fetch).toHaveBeenCalledWith("/api/csrf", expect.anything())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("invia il tentativo insieme al voto", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ rating: 3, state: 1, due: "" }))
+    vi.stubGlobal("fetch", fetch)
+    setCsrfToken("t")
+    await api.reviewFlashcard(101, 3, "primo")
+    expect(fetch).toHaveBeenCalledWith("/api/flashcards/101/review", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ rating: 3, attempt_id: "primo" }),
+    }))
+  })
+
   it("invia il corso nella query dell'import mantenendo CSRF e credenziali", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ added: 2 }))
     vi.stubGlobal("fetch", fetch)

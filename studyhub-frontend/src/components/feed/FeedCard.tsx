@@ -33,7 +33,12 @@ export interface FeedCardProps {
 
 const CLIP_DURATION = 25 // 25 seconds clip
 
-export function FeedCard({
+export function FeedCard(props: FeedCardProps) {
+  const { short } = props
+  return <FeedClip key={JSON.stringify([short.id, short.audio])} {...props} />
+}
+
+function FeedClip({
   short,
   index,
   total,
@@ -52,24 +57,15 @@ export function FeedCard({
   const startSec = short.audio?.start_s ?? 0
   const endSec = startSec + CLIP_DURATION
 
-  // Reset audio state when card or short changes
   useEffect(() => {
-    setIsPlaying(false)
-    setCurrentTime(0)
-    setAudioError(false)
-    setShowTrap(false)
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = startSec
-    }
-  }, [short.id, startSec])
+    const audio = audioRef.current
+    if (!audio) return
+    audio.currentTime = startSec
+    return () => audio.pause()
+  }, [startSec])
 
-  // Pause audio when card becomes inactive
   useEffect(() => {
-    if (!isActive && isPlaying && audioRef.current) {
-      audioRef.current.pause()
-      setIsPlaying(false)
-    }
+    if (!isActive && isPlaying) audioRef.current?.pause()
   }, [isActive, isPlaying])
 
   const togglePlay = () => {
@@ -202,6 +198,7 @@ export function FeedCard({
               src={`/media/${short.audio.lecture_id}/audio.opus`}
               preload="metadata"
               onTimeUpdate={handleTimeUpdate}
+              onPause={() => setIsPlaying(false)}
               onEnded={() => setIsPlaying(false)}
               onError={() => {
                 setAudioError(true)

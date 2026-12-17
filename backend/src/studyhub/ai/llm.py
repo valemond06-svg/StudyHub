@@ -58,6 +58,9 @@ LOCAL_CANDIDATES = (
     "http://192.168.10.12:8081",
 )
 FALLBACK_LOCAL_URL = "http://100.69.165.69:8080"   # ultima spiaggia se nessun controllo di salute risponde
+_LOCAL_AUTH_URLS = frozenset(
+    url for url in (*LOCAL_CANDIDATES, FALLBACK_LOCAL_URL) if url.endswith(":8080")
+)
 LOCAL_MODEL = "local"                              # alias del router Windows; il router Linux lo mappa su Qwen 35B
 HEALTH_TIMEOUT_S = 1.0                             # controllo di salute: breve, i candidati si provano in parallelo
 CACHE_OK_S = 300.0                                 # un candidato sano resta valido 5 minuti (o fino al primo errore)
@@ -112,8 +115,17 @@ def local_llm_candidates() -> list[str]:
 
 def _auth_headers(base: str) -> dict:
     """La chiave vale per le porte 8080 (router con chiave); il backend 8081 non la vuole."""
+    if base not in _LOCAL_AUTH_URLS:
+        return {}
     key = get_local_llm_key()
-    return {"Authorization": f"Bearer {key}"} if key and base.endswith(":8080") else {}
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def _local_request(base: str, path: str, **kwargs) -> urllib.request.Request:
+    req = urllib.request.Request(base + path, **kwargs)
+    for name, value in _auth_headers(base).items():
+        req.add_unredirected_header(name, value)
+    return req
 
 
 def _probe(base: str) -> bool:
@@ -121,7 +133,7 @@ def _probe(base: str) -> bool:
     _auth_failed.discard(base)
     for path in ("/health", "/v1/models"):
         try:
-            req = urllib.request.Request(base + path, headers=_auth_headers(base))
+            req = _local_request(base, path)
             with urllib.request.urlopen(req, timeout=HEALTH_TIMEOUT_S) as r:
                 if r.status == 200:
                     return True
@@ -327,9 +339,8 @@ def _post_chat(base: str, payload: dict, has_images: bool = False) -> dict:
 
 
 def _post_chat_locked(base: str, payload: dict, has_images: bool, timeout: float) -> dict:
-    headers = {"Content-Type": "application/json", **_auth_headers(base)}
-    req = urllib.request.Request(f"{base}/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
-                                 headers=headers)
+    req = _local_request(base, "/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                         headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -394,7 +405,7 @@ def _extract_json(raw: str):
 
 def _get_json(base: str, path: str, timeout: float = HEALTH_TIMEOUT_S * 3):
     try:
-        req = urllib.request.Request(base + path, headers=_auth_headers(base))
+        req = _local_request(base, path)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except Exception:

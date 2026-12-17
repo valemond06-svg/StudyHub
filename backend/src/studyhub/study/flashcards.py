@@ -240,9 +240,16 @@ def stats(course_id: int | None = None) -> dict:
     return {"totale": total, "da_ripassare": due, "ripassate_oggi": today}
 
 
-def review(card_id: int, rating: int) -> dict:
+def review(card_id: int, rating: int, attempt_id: str | None = None) -> dict:
     with session() as db:
         db.execute("BEGIN IMMEDIATE")
+        # La verifica e l'aggiornamento FSRS sono nella stessa transazione anche per retry simultanei.
+        if attempt_id is not None:
+            previous = db.execute(
+                "SELECT result FROM reviews WHERE card_id=? AND attempt_id=?", (card_id, attempt_id)
+            ).fetchone()
+            if previous:
+                return json.loads(previous["result"])
         row = db.execute("SELECT fsrs, suspended FROM flashcards WHERE id=?", (card_id,)).fetchone()
         if not row:
             raise KeyError(card_id)
@@ -250,9 +257,13 @@ def review(card_id: int, rating: int) -> dict:
             raise ValueError("Flashcard sospesa")
         card, log = scheduler.review_card(Card.from_json(row["fsrs"]), RATINGS[rating])
         db.execute("UPDATE flashcards SET fsrs=?, due=? WHERE id=?", (card.to_json(), _iso(card.due), card_id))
-        db.execute("INSERT INTO reviews (card_id, rating, reviewed_at, log) VALUES (?,?,?,?)",
-                   (card_id, rating, _now_iso(), log.to_json()))
-    return {"due": _iso(card.due), "state": int(card.state)}
+        result = {"due": _iso(card.due), "state": int(card.state)}
+        if attempt_id is not None:
+            result["rating"] = rating
+        db.execute("INSERT INTO reviews (card_id, rating, reviewed_at, log, attempt_id, result) VALUES (?,?,?,?,?,?)",
+                   (card_id, rating, _now_iso(), log.to_json(), attempt_id,
+                    json.dumps(result) if attempt_id is not None else None))
+    return result
 
 
 def anki_tsv(course_id: int | None = None) -> str:

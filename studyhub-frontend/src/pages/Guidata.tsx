@@ -96,7 +96,6 @@ function Lavagna({ m, idx, lectureId, audio, voce }: {
   const [shown, setShown] = useState(1)
   const [auto, setAuto] = useState(false)
   const url = (j: number) => mediaUrl(lectureId, audio[`m${idx}_lav${j}.mp3`])
-  useEffect(() => { setShown(1); setAuto(false) }, [idx])
   const reveal = (j: number, chain: boolean) => {
     setShown(Math.max(shown, j + 1))
     voce.play(url(j), chain && j + 1 < m.lavagna.length ? () => reveal(j + 1, true) : () => setAuto(false))
@@ -261,7 +260,6 @@ function Quaderno({ m, lectureId, momentIdx, courseId }: { m: GuidedMoment; lect
 
 function Verifica({ m, onDone }: { m: GuidedMoment; onDone: (ok: number) => void }) {
   const [ans, setAns] = useState<Record<number, number>>({})
-  useEffect(() => setAns({}), [m])
   const done = m.verifica.length > 0 && m.verifica.every((_, i) => ans[i] !== undefined)
   useEffect(() => {
     if (done) onDone(m.verifica.filter((q, i) => ans[i] === q.corretta).length)
@@ -331,7 +329,10 @@ export function Guidata() {
   })
   const complete = useMutation({
     mutationFn: (minutes?: number) => studyApi.markDone(`guidata:${lectureId}`, minutes),
-    onSuccess: () => qc.invalidateQueries({ queryKey: scheduledPlanKey }),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: scheduledPlanKey }),
+      qc.invalidateQueries({ queryKey: ["study-topic-coverage"] }),
+    ]),
   })
   const media = useMemo(() => (lecture.data ? toLectureMedia(lecture.data, lectureId) : null), [lecture.data, lectureId])
   const [mi, setMi] = useState(-1)  // -1 = introduzione, n = fine
@@ -456,9 +457,9 @@ export function Guidata() {
                 <p className="flex gap-2 rounded-md bg-muted/40 p-3 text-sm text-muted-foreground"><BookOpen className="mt-0.5 h-4 w-4 shrink-0" />{m.contesto}</p>
               </div>
             )}
-            {fase === "lavagna" && <Lavagna m={m} idx={mi} lectureId={lectureId} audio={audio} voce={voce} />}
+            {fase === "lavagna" && <Lavagna key={JSON.stringify([lectureId, mi, m.lavagna])} m={m} idx={mi} lectureId={lectureId} audio={audio} voce={voce} />}
             {fase === "quaderno" && <Quaderno key={JSON.stringify([lectureId, mi, m])} m={m} lectureId={lectureId} momentIdx={mi} courseId={courseId} />}
-            {fase === "verifica" && <Verifica m={m} onDone={(ok) => setScore((s) => ({ ...s, [mi]: ok }))} />}
+            {fase === "verifica" && <Verifica key={JSON.stringify([lectureId, mi, m.verifica])} m={m} onDone={(ok) => setScore((s) => ({ ...s, [mi]: ok }))} />}
           </CardContent></Card>
 
           <div className="flex justify-between">

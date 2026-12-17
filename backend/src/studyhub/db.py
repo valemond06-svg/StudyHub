@@ -23,6 +23,8 @@ SET status = 'annullato', message = 'Duplicato riconciliato durante la migrazion
     finished_at = datetime('now', 'localtime')
 WHERE id IN (SELECT id FROM ranked WHERE position > 1);
 """
+_ADD_REVIEW_ATTEMPT = "ALTER TABLE reviews ADD COLUMN attempt_id TEXT;"
+_ADD_REVIEW_RESULT = "ALTER TABLE reviews ADD COLUMN result TEXT;"
 _ADD_TOPIC_COVERAGE_SOURCE = "ALTER TABLE topic_coverage ADD COLUMN source TEXT NOT NULL DEFAULT 'auto';"
 _ADD_STUDY_TOPIC_MERGED_INTO = (
     "ALTER TABLE study_topics ADD COLUMN merged_into INTEGER REFERENCES study_topics(id) ON DELETE SET NULL;"
@@ -635,6 +637,12 @@ MIGRATIONS = [
     """,
     _ADD_STUDY_TOPIC_MERGED_INTO,
     _ADD_COURSE_WORKLOAD_SESSION_CFU,
+    f"""
+    {_ADD_REVIEW_ATTEMPT}
+    {_ADD_REVIEW_RESULT}
+    CREATE UNIQUE INDEX IF NOT EXISTS reviews_card_attempt ON reviews(card_id, attempt_id)
+        WHERE attempt_id IS NOT NULL;
+    """,
 ]
 
 # Versione storica che aggiunge priority e tenta di creare lo stesso indice.
@@ -728,6 +736,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
             column[1] == "session_cfu" for column in conn.execute("PRAGMA table_info(course_workload)")
         ):
             sql = sql.replace(_ADD_COURSE_WORKLOAD_SESSION_CFU, "")
+        if _ADD_REVIEW_ATTEMPT in sql:
+            columns = {column[1] for column in conn.execute("PRAGMA table_info(reviews)")}
+            if "attempt_id" in columns:
+                sql = sql.replace(_ADD_REVIEW_ATTEMPT, "")
+            if "result" in columns:
+                sql = sql.replace(_ADD_REVIEW_RESULT, "")
         conn.executescript(f"BEGIN IMMEDIATE;\n{before}{sql}\nPRAGMA user_version = {i};\nCOMMIT;")
 
 

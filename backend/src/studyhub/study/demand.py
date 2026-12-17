@@ -82,7 +82,7 @@ def _planned_items(today: date, end: date, course: dict, exam: dict | None, item
                 due = min(due, exam_day - timedelta(days=3))
             due = max(earliest, due)
             title = f"Lezione guidata: {item.title}"
-            link = f"/guidata/{item.id.split(':')[1]}"
+            link = f"/lezione/{item.id.split(':')[1]}/guidata"
             yield _item(item.id, cid, name, title, item.minutes, min(25, item.minutes),
                         earliest, due, 0.8, link, exam_date)
             continue
